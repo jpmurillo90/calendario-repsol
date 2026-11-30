@@ -20,6 +20,7 @@ import tempfile
 import copy
 import io
 import zipfile
+import csv
 from pathlib import Path
 from html import escape
 from datetime import datetime, date, timedelta
@@ -766,12 +767,99 @@ def escribir_local(nombre, contenido):
 def json_text(datos):
     return json.dumps(datos, ensure_ascii=False, indent=2, default=lambda x: x.isoformat() if isinstance(x, date) else str(x))
 
+def _auditoria_cambios(cambios):
+    """Resumen seguro: diferencias por archivo, sin duplicar información personal."""
+    resultado = []
+    for nombre, nuevo in cambios.items():
+        if nombre == 'auditoria_repsol.json':
+            continue
+        anterior_raw = SNAPSHOTS.get(nombre)
+        try:
+            anterior = json.loads(anterior_raw) if anterior_raw else None
+        except (ValueError, TypeError):
+            anterior = None
+        # No guardar contenido de registros en la auditoría: solo recuentos y huellas.
+        texto_nuevo = json_text(nuevo)
+        texto_anterior = json_text(anterior) if anterior is not None else ''
+        if texto_anterior == texto_nuevo:
+            continue
+        resultado.append({
+            'archivo': nombre,
+            'antes_sha256': hashlib.sha256(texto_anterior.encode('utf-8')).hexdigest() if anterior is not None else None,
+            'despues_sha256': hashlib.sha256(texto_nuevo.encode('utf-8')).hexdigest(),
+            'elementos_antes': len(anterior) if isinstance(anterior, (list, dict)) else None,
+            'elementos_despues': len(nuevo) if isinstance(nuevo, (list, dict)) else None,
+        })
+    return resultado
+
+
+def _exportar_tabla(nombre, contenido):
+    """Convierte un JSON en filas sin perder su estructura (JSON anidado en celdas)."""
+    if isinstance(contenido, list):
+        filas = contenido
+    elif isinstance(contenido, dict):
+        filas = [{'clave': k, 'valor': v} for k, v in contenido.items()]
+    else:
+        filas = [{'valor': contenido}]
+    salida = []
+    for fila in filas:
+        if not isinstance(fila, dict):
+            fila = {'valor': fila}
+        salida.append({str(k): json_text(v) if isinstance(v, (dict, list, tuple)) else ('' if v is None else str(v)) for k, v in fila.items()})
+    return salida
+
+
+def _crear_exportaciones(datos):
+    """Devuelve ZIP JSON, ZIP CSV y Excel. No contiene archivos adjuntos."""
+    buf_json, buf_csv, buf_xlsx = io.BytesIO(), io.BytesIO(), io.BytesIO()
+    with zipfile.ZipFile(buf_json, 'w', zipfile.ZIP_DEFLATED) as z:
+        for nombre, valor in datos.items():
+            z.writestr(nombre, json_text(valor))
+        manifiesto = {'fecha': datetime.now().isoformat(timespec='seconds'),
+                      'archivos': {n: hashlib.sha256(json_text(v).encode('utf-8')).hexdigest() for n, v in datos.items()},
+                      'formato': 'Gestion Tecnicos CI - respaldo JSON'}
+        z.writestr('MANIFIESTO_SHA256.json', json_text(manifiesto))
+    with zipfile.ZipFile(buf_csv, 'w', zipfile.ZIP_DEFLATED) as z:
+        for nombre, valor in datos.items():
+            filas = _exportar_tabla(nombre, valor)
+            columnas = list(dict.fromkeys(k for fila in filas for k in fila)) or ['valor']
+            out = io.StringIO()
+            writer = csv.DictWriter(out, fieldnames=columnas, delimiter=';', extrasaction='ignore')
+            writer.writeheader()
+            writer.writerows(filas)
+            z.writestr(nombre.replace('.json', '.csv'), '\ufeff'.encode('utf-8').decode('utf-8') + out.getvalue())
+    libro = Workbook()
+    libro.remove(libro.active)
+    indice = libro.create_sheet('Índice')
+    indice.append(['Archivo original', 'Hoja', 'Registros'])
+    for n, (nombre, valor) in enumerate(datos.items(), start=1):
+        hoja_nombre = f'{n:02d}_{nombre.replace("_repsol.json", "").replace(".json", "")}'[:31]
+        hoja = libro.create_sheet(hoja_nombre)
+        filas = _exportar_tabla(nombre, valor)
+        columnas = list(dict.fromkeys(k for fila in filas for k in fila)) or ['valor']
+        hoja.append(columnas)
+        for fila in filas:
+            hoja.append([str(fila.get(c, ''))[:32000] for c in columnas])
+        hoja.freeze_panes = 'A2'
+        hoja.auto_filter.ref = hoja.dimensions
+        for celda in hoja[1]:
+            celda.font = Font(bold=True, color='FFFFFF')
+            from openpyxl.styles import PatternFill
+            celda.fill = PatternFill('solid', fgColor='123B49')
+        for col in hoja.columns:
+            letra = col[0].column_letter
+            hoja.column_dimensions[letra].width = min(55, max(14, max(len(str(c.value or '')) for c in list(col)[:80]) + 2))
+        indice.append([nombre, hoja_nombre, len(filas)])
+    libro.save(buf_xlsx)
+    return buf_json.getvalue(), buf_csv.getvalue(), buf_xlsx.getvalue()
+
+
 def guardar_cambios(cambios, accion):
     if not EDITOR:
         st.error('La edición está reservada al rol Editor.')
         return False
     evento = {'fecha': datetime.now().isoformat(timespec='seconds'),
-              'usuario': st.session_state.usuario_actual, 'accion': accion}
+              'usuario': st.session_state.usuario_actual, 'accion': accion, 'cambios': _auditoria_cambios(cambios)}
     cambios = dict(cambios)
     cambios['auditoria_repsol.json'] = AUDITORIA + [evento]
     textos = {n: json_text(d) for n, d in cambios.items()}
@@ -801,7 +889,7 @@ def guardar_cambios(cambios, accion):
 def guardar_portal(cambios, accion, modulo='Portal'):
     """Escritura controlada para acciones permitidas a Técnico/Editor sin abrir permisos globales."""
     evento = {'fecha': datetime.now().isoformat(timespec='seconds'),
-              'usuario': st.session_state.get('usuario_actual',''), 'accion': accion, 'modulo': modulo}
+              'usuario': st.session_state.get('usuario_actual',''), 'accion': accion, 'modulo': modulo, 'cambios': _auditoria_cambios(cambios)}
     cambios = dict(cambios)
     cambios['auditoria_repsol.json'] = AUDITORIA + [evento]
     textos = {n: json_text(d) for n,d in cambios.items()}
@@ -1569,6 +1657,28 @@ def render_control_ausencias():
         with st.expander(f"{x.get('tecnico')} · {x.get('desde')} a {x.get('hasta')} · {TIPOS_AUSENCIA_CONTROL.get(x.get('tipo'),x.get('tipo'))} · {x.get('estado_justificante')}"):
             st.caption('CI: '+str(x.get('ci',''))+' · Registrada por: '+str(x.get('creada_por','')))
             st.write('Documento: '+str(x.get('nombre_archivo','No adjuntado'))+' · Envío: '+str(x.get('fecha_envio','—')))
+            historial_j=x.get('historial_justificante',[])
+            if historial_j:
+                with st.expander('Historial del justificante'):
+                    for h in reversed(historial_j):
+                        st.caption(f"{h.get('fecha','')} · {h.get('usuario','')} · {h.get('accion','')}")
+            if x.get('requiere_justificante') and x.get('estado_justificante') in ('Pendiente','Requiere subsanación'):
+                if st.button('Enviar recordatorio al técnico',key='record_just_'+xid):
+                    destino=str(PERFILES_TECNICOS.get(x['tecnico'],{}).get('correo','')).strip()
+                    if not destino:
+                        st.error('El técnico no tiene correo corporativo configurado.')
+                    else:
+                        ok,msg=enviar_email('Recordatorio de justificante · Gestión Técnicos CI',
+                            f"Hola {x['tecnico'].split()[0]},\n\nTienes pendiente aportar o subsanar el justificante de la ausencia del {x.get('desde')} al {x.get('hasta')}. Accede a Mis justificantes en Gestión Técnicos CI.\n\nCoordinación SAT CI",destino)
+                        if ok:
+                            nuevos=copy.deepcopy(AUSENCIAS_CONTROL)
+                            for a in nuevos:
+                                if a.get('id')==xid:
+                                    a.setdefault('historial_justificante',[]).append({'fecha':datetime.now().isoformat(timespec='seconds'),'usuario':st.session_state.usuario_actual,'accion':'Recordatorio enviado'})
+                            if guardar_cambios({RUTA_AUSENCIAS:nuevos},f'Recordatorio de justificante: {xid}'):
+                                st.success('Recordatorio enviado y registrado.'); st.rerun()
+                        else: st.error(msg)
+
             with st.form('editar_aus_'+xid):
                 st.markdown('**Modificar ausencia**')
                 tecnico_nuevo=st.selectbox('Técnico',sorted(TECNICOS),index=sorted(TECNICOS).index(x['tecnico']),key='aus_tec_'+xid)
@@ -1616,7 +1726,13 @@ def render_control_ausencias():
                         nuevos=copy.deepcopy(AUSENCIAS_CONTROL)
                         for a in nuevos:
                             if a.get('id')==xid:
+                                estado_anterior=a.get('estado_justificante','Pendiente')
+                                validacion_anterior=a.get('validacion','Pendiente de revisión')
                                 a.update(tecnico=tecnico_nuevo,ci=TECNICOS[tecnico_nuevo]['ci'],tipo=tipo_nuevo,desde=inicio_nuevo.isoformat(),hasta=fin_nuevo.isoformat(),requiere_justificante=requiere_nuevo,estado_justificante=estado if requiere_nuevo else 'No requerido',validacion=validacion,observaciones=notas_nuevas.strip(),modificada_por=st.session_state.usuario_actual,modificada=datetime.now().isoformat(timespec='seconds'))
+                                if estado_anterior!=a['estado_justificante'] or validacion_anterior!=validacion:
+                                    a.setdefault('historial_justificante',[]).append({'fecha':datetime.now().isoformat(timespec='seconds'),'usuario':st.session_state.usuario_actual,'accion':f'Estado: {estado_anterior} → {a["estado_justificante"]}; validación: {validacion_anterior} → {validacion}'})
+                                    a['fecha_revision_justificante']=datetime.now().isoformat(timespec='seconds')
+                                    a['revisado_por']=st.session_state.usuario_actual
                         if guardar_cambios({RUTA_AUSENCIAS:nuevos,RUTA_BDD:serializar_registros(propuesta)},f'Ausencia modificada: {x.get("tecnico")} · {xid}'):
                             st.success('Ausencia y cuadrante actualizados.'); st.rerun()
             st.divider()
@@ -1667,7 +1783,9 @@ def render_mis_justificantes():
                 if not ok: st.error(msg); continue
                 nuevos=copy.deepcopy(AUSENCIAS_CONTROL)
                 for a in nuevos:
-                    if a.get('id')==x['id']: a.update(estado_justificante='Enviado',fecha_envio=datetime.now().isoformat(timespec='seconds'),nombre_archivo=nombre)
+                    if a.get('id')==x['id']:
+                        a.update(estado_justificante='Enviado',fecha_envio=datetime.now().isoformat(timespec='seconds'),nombre_archivo=nombre)
+                        a.setdefault('historial_justificante',[]).append({'fecha':datetime.now().isoformat(timespec='seconds'),'usuario':st.session_state.usuario_actual,'accion':'Justificante enviado a coordinación por email'})
                 if guardar_portal({RUTA_AUSENCIAS:nuevos},f'Justificante enviado por correo: {t} · {x.get("id")}','Justificantes'): st.success('Documento enviado y estado registrado.'); st.rerun()
                 else: st.warning('El correo se ha enviado, pero no se pudo actualizar el estado. Contacta con Coordinación antes de reenviarlo.')
 
@@ -4043,7 +4161,7 @@ def render_config():
     if not EDITOR:
         st.info('Configuración reservada a editores.'); return
     st.markdown('<div class="ops-hero"><div class="k">Administración de la plataforma</div><div class="t">Configuración</div><div class="n">Gestiona técnicos, calendarios, horarios, vehículos, avisos y copias de seguridad desde un único espacio.</div></div>', unsafe_allow_html=True)
-    opcion = st.radio('Ajustes',['Técnicos','Festivos','Horarios','HLD','Vehículos','Avisos por email','Copias de seguridad'],horizontal=True)
+    opcion = st.radio('Ajustes',['Técnicos','Festivos','Horarios','HLD','Vehículos','Avisos por email','Copias de seguridad','Historial de modificaciones'],horizontal=True)
     if opcion=='Técnicos':
         st.subheader('Gestión de técnicos')
         st.caption('Añade nuevos técnicos o modifica su centro y asignaciones. Los registros históricos existentes no se alteran.')
@@ -4283,13 +4401,36 @@ def render_config():
         st.info('Automatización configurada mediante GitHub Actions. El botón manual de PRL no altera la programación automática: únicamente fuerza un envío en ese momento.')
         return
 
+    if opcion=='Historial de modificaciones':
+        st.subheader('Historial de modificaciones')
+        st.caption('Registro de acciones y huellas de cambios; por privacidad no almacena documentos ni valores personales completos.')
+        if not AUDITORIA:
+            st.info('No hay eventos de auditoría.')
+        else:
+            usuarios_a = sorted({str(e.get('usuario', '')) for e in AUDITORIA if isinstance(e, dict)})
+            filtro_u = st.selectbox('Filtrar por usuario', ['Todos'] + usuarios_a, key='auditoria_usuario')
+            texto = st.text_input('Buscar por acción o módulo', key='auditoria_busqueda').strip().lower()
+            eventos = [e for e in reversed(AUDITORIA) if isinstance(e, dict) and (filtro_u == 'Todos' or str(e.get('usuario', '')) == filtro_u) and (not texto or texto in (str(e.get('accion', '')) + ' ' + str(e.get('modulo', ''))).lower())]
+            st.metric('Eventos encontrados', len(eventos))
+            st.dataframe(pd.DataFrame([{'Fecha':e.get('fecha',''), 'Usuario':e.get('usuario',''), 'Módulo':e.get('modulo',''), 'Acción':e.get('accion',''), 'Archivos modificados':len(e.get('cambios',[]))} for e in eventos[:1000]]), use_container_width=True, hide_index=True)
+            for i, e in enumerate(eventos[:100]):
+                if e.get('cambios'):
+                    with st.expander(f"{e.get('fecha','')} · {e.get('accion','')}"):
+                        st.dataframe(pd.DataFrame(e['cambios']), use_container_width=True, hide_index=True)
+            st.caption('Los eventos anteriores a esta versión no contienen detalles de archivos modificados. Los hashes permiten detectar diferencias, pero no reconstruir el valor anterior.')
+        return
+
     if opcion=='Copias de seguridad':
         datos = {RUTA_BDD:serializar_registros(REGISTROS),RUTA_HE:REGISTROS_HE,RUTA_PRL:REGISTROS_PRL,RUTA_TECNICOS:TECNICOS,RUTA_FESTIVOS:FESTIVOS_POR_ANIO,RUTA_FESTIVOS_META:FESTIVOS_META,RUTA_CONFIG_ANUAL:CONFIG_ANUAL_POR_ANIO,RUTA_HORARIOS_CI:HORARIOS_CI_ANUAL,RUTA_HLD_ANUAL:HLD_ANUAL_POR_ANIO,RUTA_GUARDIAS:REGISTROS_GUARDIAS,RUTA_ACTIVACIONES:ACTIVACIONES_GUARDIA,RUTA_PERFILES:PERFILES_TECNICOS,RUTA_VEHICULOS:VEHICULOS,RUTA_CONFIG_NOTIFICACIONES:CONFIG_NOTIFICACIONES,RUTA_SEGUIMIENTO_CI:SEGUIMIENTO_CI,RUTA_TICKETS_CI:TICKETS_CI,RUTA_SOLICITUDES:SOLICITUDES,RUTA_AUSENCIAS:AUSENCIAS_CONTROL,RUTA_AVISOS_COORD:AVISOS_COORD,RUTA_NOTIFICACIONES_LEIDAS:NOTIFICACIONES_LEIDAS,'auditoria_repsol.json':AUDITORIA}
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
-            for n,v in datos.items(): z.writestr(n,json_text(v))
-        st.download_button('Descargar copia completa de los datos',buf.getvalue(),file_name=f'backup_ci_{date.today()}.zip',mime='application/zip')
-        st.caption('Incluye todos los centros y años, no credenciales. Contiene datos personales: consérvala en un lugar restringido.')
+        st.subheader('Exportación manual y copias de seguridad')
+        st.caption('El ZIP JSON conserva los datos originales y es el formato recomendado para respaldo. Excel y CSV son formatos de consulta, no de restauración.')
+        json_zip, csv_zip, excel = _crear_exportaciones(datos)
+        c1,c2,c3=st.columns(3)
+        c1.download_button('📦 Copia completa · ZIP/JSON',json_zip,file_name=f'backup_ci_{date.today()}.zip',mime='application/zip',use_container_width=True)
+        c2.download_button('📊 Exportar Excel',excel,file_name=f'exportacion_ci_{date.today()}.xlsx',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',use_container_width=True)
+        c3.download_button('📋 Exportar CSV · ZIP',csv_zip,file_name=f'exportacion_ci_csv_{date.today()}.zip',mime='application/zip',use_container_width=True)
+        st.info('Las exportaciones contienen datos personales y administrativos: guárdalas únicamente en una ubicación privada y autorizada. No incluyen los PDF de justificantes ni las credenciales de acceso.')
+        st.caption('El ZIP incluye un manifiesto SHA-256 para comprobar la integridad de cada JSON. No se realiza ninguna modificación del Gist al descargar.')
         return
     if opcion=='Festivos':
         # v16.10 · Gestión avanzada de festivos. Las fechas siguen usando la
