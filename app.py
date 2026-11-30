@@ -441,11 +441,13 @@ def enviar_email(asunto, mensaje, destinatario=None):
 
 
 
-def enviar_justificante_email(asunto, mensaje, archivo, nombre, destinatario=None):
+CORREO_JUSTIFICANTES_COORDINACION = 'satcicoordinacion@indra.es'
+
+def enviar_justificante_email(asunto, mensaje, archivo, nombre):
     """Transmite un adjunto directamente por SMTP; no se persiste el contenido."""
     usuario=str(secreto('GMAIL_USUARIO','')).strip()
     clave=str(secreto('GMAIL_APP_PASSWORD','')).replace(' ','').strip()
-    destino=str(destinatario or secreto('GMAIL_DESTINATARIO','')).strip()
+    destino=CORREO_JUSTIFICANTES_COORDINACION
     if not (usuario and clave and destino): return False,'Configura el correo de coordinación en Secrets.'
     import mimetypes
     tipo=mimetypes.guess_type(nombre)[0] or 'application/octet-stream'
@@ -456,8 +458,11 @@ def enviar_justificante_email(asunto, mensaje, archivo, nombre, destinatario=Non
     email.add_attachment(archivo,maintype=principal,subtype=subtipo,filename=nombre)
     try:
         with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=20) as smtp:
-            smtp.login(usuario,clave); smtp.send_message(email)
-        return True,'Justificante enviado a coordinación.'
+            smtp.login(usuario,clave)
+            rechazados=smtp.send_message(email)
+            if rechazados:
+                return False,'El servidor SMTP ha rechazado el destinatario de coordinación.'
+        return True,f'Justificante aceptado para envío a {destino}.'
     except (smtplib.SMTPException,OSError) as exc:
         return False,f'No se ha podido enviar el justificante: {exc}'
 
@@ -1657,7 +1662,7 @@ def render_mis_justificantes():
                 if not nombre.lower().endswith(('.pdf','.jpg','.jpeg','.png')): st.error('Extensión no permitida.'); continue
                 if not (datos.startswith(b'%PDF-') or datos.startswith(b'\xff\xd8\xff') or datos.startswith(b'\x89PNG\r\n\x1a\n')):
                     st.error('El contenido no coincide con un PDF o imagen válida.'); continue
-                if not str(secreto('GMAIL_DESTINATARIO','')).strip(): st.error('No hay correo de coordinación configurado.'); continue
+                st.caption(f'Destinatario del justificante: {CORREO_JUSTIFICANTES_COORDINACION}')
                 ok,msg=enviar_justificante_email(f'Justificante · {t} · {x.get("desde")} a {x.get("hasta")}',f'Técnico: {t}\nCI: {x.get("ci")}\nAusencia: {x.get("desde")} a {x.get("hasta")}\nID: {x.get("id")}\n\nDocumento enviado para revisión por Coordinación.',datos,nombre)
                 if not ok: st.error(msg); continue
                 nuevos=copy.deepcopy(AUSENCIAS_CONTROL)
@@ -4478,7 +4483,5 @@ h1,h2,h3{color:#0f172a!important;letter-spacing:-.035em!important}
  'Guardias':render_guardias,'Horas extra':render_he,'Seguimiento CI':render_seguimiento_ci,'Informes':render_informes,'Versiones':render_versiones,'Configuración':render_config}[pagina]()
 st.divider()
 st.caption('Gestión Técnicos CI · REPSOL · Indra Group / RPECII')
-
-
 
 
