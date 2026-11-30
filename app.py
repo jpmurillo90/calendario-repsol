@@ -34,8 +34,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
-VERSION_APP = "19.1"
-st.set_page_config(page_title=f"Gestión Técnicos CI · v{VERSION_APP}", page_icon="🏭", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Gestión Técnicos CI · REPSOL", page_icon="🏭", layout="wide")
 st.markdown("""<style>
 /* v17.5 · Diseño de diálogos, tablas y acciones empresariales */
 div[data-testid="stDialog"] div[role="dialog"]{border-radius:22px!important;border:1px solid #d7e4e9!important;box-shadow:0 26px 75px #092c3c38!important;max-height:90vh!important}
@@ -1026,7 +1025,7 @@ CENTROS = sorted({v['ci'] for v in TECNICOS.values()})
 logo = BASE/'AF_INDRA_SIM_POS.png'
 if logo.exists():
     st.sidebar.image(str(logo), use_container_width=True)
-st.sidebar.markdown('<div class="v19-brand"><span class="v19-brand-overline">PLATAFORMA OPERATIVA</span><strong>Gestión Técnicos CI</strong><small>Infraestructuras · IT/OT</small></div>', unsafe_allow_html=True)
+st.sidebar.title('Técnicos CI')
 
 st.markdown(r'''<style>
 .section-eyebrow{font-size:.72rem;font-weight:800;letter-spacing:.12em;color:#68808c;margin:20px 0 10px}.seg-card{background:#fff;border:1px solid #d9e3e8;border-radius:14px;padding:15px 17px;box-shadow:0 7px 20px rgba(15,50,65,.035);min-height:145px}.seg-title{font-size:.78rem;font-weight:800;letter-spacing:.08em;color:#0d5869;margin-bottom:8px}.seg-row{display:flex;justify-content:space-between;border-top:1px solid #edf2f4;padding:7px 0;font-size:.84rem}.seg-row span{color:#718692}.seg-row.total{font-weight:800}.seg-week{text-align:center;font-weight:800;color:#607985;padding:8px}.seg-day{position:relative;min-height:92px;background:#f8fafb;border:1px solid #e0e8ec;border-radius:12px;padding:9px 10px;margin-bottom:6px}.seg-day.active{background:#f0fafb;border-color:#86bec9;box-shadow:0 4px 12px rgba(13,88,105,.05)}.seg-num{font-weight:800;color:#102a3a}.seg-origin{position:absolute;right:7px;top:7px;font-size:.56rem;font-weight:800;color:#0d5869;background:#dff1f4;border-radius:20px;padding:2px 6px}.seg-values{font-size:.68rem;margin-top:12px;color:#3d5967}.seg-total{font-size:.62rem;color:#80939d;margin-top:7px}
@@ -1074,23 +1073,20 @@ st.markdown("""<style>
 
 # v17.2 · Navegación agrupada por funciones y persistente por sesión.
 ES_TECNICO = st.session_state.rol_actual == 'Tecnico'
-# v19.1: navegación corporativa reorganizada, conservando todos los destinos.
 GRUPOS_MENU = (
-    [('MI ESPACIO', [('🏠 Mi panel', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones'), ('📨 Mis solicitudes', 'Solicitudes'), ('📎 Mis justificantes', 'Mis justificantes')]),
-     ('PLANIFICACIÓN', [('📅 Cuadrante', 'Cuadrante'), ('🛡️ Guardias', 'Guardias')]),
-     ('OPERATIVA IT', [('🖥️ Seguimiento CI', 'Seguimiento CI')]),
-     ('DIRECTORIO', [('👥 Técnicos', 'Técnicos')])]
+    [('MI ESPACIO', [('🏠 Inicio', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones'), ('📨 Solicitudes', 'Solicitudes'), ('📎 Mis justificantes', 'Mis justificantes')]),
+      ('OPERATIVA', [('📅 Cuadrante', 'Cuadrante'), ('🛡️ Guardias', 'Guardias'), ('🖥️ Seguimiento CI', 'Seguimiento CI')]),
+      ('CONSULTA', [('👥 Técnicos', 'Técnicos')])]
     if ES_TECNICO else
-    [('CENTRO DE OPERACIONES', [('🏠 Dashboard', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones')]),
-     ('PERSONAL Y PLANIFICACIÓN', [('📅 Cuadrante', 'Cuadrante'), ('📨 Solicitudes', 'Solicitudes'), ('📋 Control de ausencias', 'Control de ausencias'), ('🛡️ Guardias', 'Guardias'), ('⏱️ Horas extra', 'Horas extra'), ('👥 Técnicos', 'Técnicos')]),
-     ('OPERATIVA IT', [('🖥️ Seguimiento CI', 'Seguimiento CI'), ('📊 Informes', 'Informes')]),
-     ('COMUNICACIONES', [('📢 Avisos', 'Avisos')]),
-     ('ADMINISTRACIÓN', [('⚙️ Configuración', 'Configuración'), ('🧩 Versiones', 'Versiones')])]
+    [('PANEL PRINCIPAL', [('🏠 Inicio', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones')]),
+      ('OPERATIVA', [('📅 Cuadrante', 'Cuadrante'), ('📋 Control de ausencias', 'Control de ausencias'), ('🛡️ Guardias', 'Guardias'), ('🖥️ Seguimiento CI', 'Seguimiento CI'), ('⏱️ Horas extra', 'Horas extra')]),
+      ('PERSONAL', [('📨 Solicitudes', 'Solicitudes'), ('👥 Técnicos', 'Técnicos'), ('📢 Avisos', 'Avisos')]),
+      ('ADMINISTRACIÓN', [('📊 Informes', 'Informes'), ('⚙️ Configuración', 'Configuración'), ('🧩 Versiones', 'Versiones')])]
 )
 permitidas = {dest for _, items in GRUPOS_MENU for _, dest in items}
 if st.session_state.get('v172_pagina') not in permitidas:
     st.session_state['v172_pagina'] = 'Inicio'
-st.sidebar.markdown(f'<div class="ci-section-label">NAVEGACIÓN · v{VERSION_APP}</div>', unsafe_allow_html=True)
+st.sidebar.markdown('<div class="ci-section-label">NAVEGACIÓN · v17.2</div>', unsafe_allow_html=True)
 for titulo_grupo, entradas in GRUPOS_MENU:
     st.sidebar.markdown(f'<div class="ci-section-label" style="margin-top:16px">{titulo_grupo}</div>', unsafe_allow_html=True)
     for etiqueta, destino in entradas:
@@ -1126,25 +1122,7 @@ if 'aviso_email_planificacion' in st.session_state:
         st.success('📧 ' + mensaje)
     else:
         st.warning('📧 ' + mensaje)
-st.markdown(f'<div class="v19-topline"><span>GESTIÓN TÉCNICOS CI <b>/</b> {escape(pagina)}</span><span class="v19-version">v{VERSION_APP}</span></div>', unsafe_allow_html=True)
-st.title('Centro de operaciones' if pagina == 'Inicio' and not ES_TECNICO else ('Mi panel' if pagina == 'Inicio' else pagina))
-DESCRIPCIONES_V191 = {
-    'Inicio':'Visión global, prioridades y disponibilidad del equipo',
-    'Cuadrante':'Planificación y disponibilidad del personal por complejo',
-    'Solicitudes':'Vacaciones, HLD, HE y aprobaciones',
-    'Control de ausencias':'Registro, edición, justificantes y seguimiento',
-    'Mis justificantes':'Documentación solicitada por coordinación',
-    'Guardias':'Turnos de guardia y activaciones',
-    'Horas extra':'Saldos, movimientos y registro de horas',
-    'Seguimiento CI':'Tickets, actuaciones y equipos intervenidos',
-    'Técnicos':'Directorio y fichas del personal',
-    'Avisos':'Comunicaciones del equipo',
-    'Notificaciones':'Alertas y avisos personales',
-    'Informes':'Indicadores y exportaciones operativas',
-    'Configuración':'Administración, auditoría y copias de seguridad',
-    'Versiones':'Historial de actualizaciones',
-}
-st.caption(DESCRIPCIONES_V191.get(pagina, 'Gestión operativa de complejos industriales'))
+st.title(pagina)
 st.markdown(f'<div class="ci-page-intro"><div><div class="eyebrow">Gestión operativa CI</div><div class="context">{escape(centro)} · Ejercicio {dd_anio}</div></div><span class="ci-badge info">{escape(st.session_state.rol_actual)}</span></div>', unsafe_allow_html=True)
 st.markdown(
     f'<div class="ci-statusbar">'
@@ -1979,37 +1957,9 @@ def render_avisos():
             if guardar_portal({RUTA_AVISOS_COORD:nuevo},f"Aviso archivado: {a.get('titulo')}",'Avisos'): st.rerun()
 
 
-def render_v191_resumen():
-    """Indicadores en tiempo real; no modifica registros ni persistencia."""
-    hoy = date.today()
-    propios = [x for x in AUSENCIAS_CONTROL if x.get('tecnico') in visibles]
-    pendientes = [x for x in SOLICITUDES if x.get('estado') == 'Pendiente' and (x.get('tecnico') in visibles)]
-    just_pend = [x for x in propios if x.get('requiere_justificante') and x.get('estado_justificante') not in ('Validado', 'No requerido')]
-    sin_revisar = [x for x in propios if x.get('estado_justificante') in ('Enviado', 'Recibido', 'Requiere subsanación')]
-    st.markdown('<div class="v191-section-title">CENTRO DE OPERACIONES <span>Indicadores actualizados desde los registros</span></div>', unsafe_allow_html=True)
-    columnas = st.columns(4)
-    tarjetas = [
-        ('Técnicos activos', len(visibles), '👥', 'Personal del CI seleccionado'),
-        ('Solicitudes pendientes', len(pendientes), '📨', 'Pendientes de coordinación'),
-        ('Justificantes pendientes', len(just_pend), '📎', 'Documentación por gestionar'),
-        ('Por revisar / subsanar', len(sin_revisar), '📝', 'Estados que requieren seguimiento'),
-    ]
-    for col, (titulo, numero, icono, detalle) in zip(columnas, tarjetas):
-        col.markdown(f'<div class="v191-card"><div class="v191-card-top"><span>{escape(titulo)}</span><b>{icono}</b></div><div class="v191-card-value">{numero}</div><div class="v191-card-foot">{escape(detalle)}</div></div>', unsafe_allow_html=True)
-    st.markdown('<div class="v191-section-title">ACCESOS DIRECTOS <span>Gestiona las tareas más frecuentes</span></div>', unsafe_allow_html=True)
-    atajos = [('📨 Solicitudes', 'Solicitudes'), ('📋 Ausencias', 'Control de ausencias'), ('🖥️ Seguimiento CI', 'Seguimiento CI'), ('📊 Informes', 'Informes')]
-    for col, (etiqueta, destino) in zip(st.columns(4), atajos):
-        if col.button(etiqueta, key=f'v191_acceso_{destino}', use_container_width=True):
-            st.session_state['v172_pagina'] = destino
-            st.rerun()
-    if pendientes or just_pend:
-        st.info(f'Pendientes de gestión: {len(pendientes)} solicitudes y {len(just_pend)} justificantes sin validar.')
-    st.divider()
-
 def render_inicio():
     if ES_TECNICO:
         render_mi_espacio(); return
-    render_v191_resumen()
     st.markdown('''<style>
     .home-box {--accent:#64748b;--surface:#f1f5f9;--ink:#334155;
       background:var(--surface);color:var(--ink);border:1px solid #dbe3ea;
@@ -4670,78 +4620,10 @@ h1,h2,h3{color:#0f172a!important;letter-spacing:-.035em!important}
 @media(max-width:850px){.block-container{padding:1rem .7rem!important}.eh-page-head{display:block}.eh-page-pill{display:inline-block;margin-top:14px}.eh-heading{font-size:26px}.eh-searchline{display:block}.eh-searchline span{display:block;margin-top:5px}.eh-kpi{min-height:0}}
 </style>""",unsafe_allow_html=True)
 
-# v19.0 · Sistema visual corporativo transversal. Sin cambios en lógica, permisos ni persistencia.
-st.markdown("""<style>
-:root{--v19-navy:#142c4e;--v19-blue:#2866a5;--v19-soft:#e9eff6;--v19-bg:#f6f8fb;--v19-ink:#192b43;--v19-muted:#64748b;--v19-border:#dfe6ef}
-html,body,.stApp{font-family:Inter,'Segoe UI',Arial,sans-serif!important}
-.stApp{background:var(--v19-bg)!important;color:var(--v19-ink)!important}
-.block-container{max-width:1540px!important;padding-top:1.55rem!important;padding-bottom:2.4rem!important}
-[data-testid="stSidebar"]{background:linear-gradient(180deg,#142c4e,#10233f)!important;border-right:1px solid #263d5a!important;box-shadow:none!important}
-[data-testid="stSidebar"] *{color:#dbe5f1!important}
-[data-testid="stSidebar"] .ci-section-label{color:#a7bad1!important;font-size:10px!important;letter-spacing:.13em!important;margin-top:18px!important}
-[data-testid="stSidebar"] button{min-height:40px!important;border-radius:9px!important;font-size:13px!important;font-weight:550!important;padding:6px 12px!important}
-[data-testid="stSidebar"] button:hover{background:#ffffff19!important;border-color:#ffffff19!important}
-[data-testid="stSidebar"] button[kind="primary"]{background:#2b5686!important;border:1px solid #4e79a7!important;color:#fff!important}
-[data-testid="stSidebar"] [data-testid="stSelectbox"] [data-baseweb="select"]>div{background:#213b5b!important;border-color:#54708f!important}
-[data-testid="stSidebar"] hr{border-color:#3c5473!important}
-.v19-brand{display:flex;flex-direction:column;gap:4px;padding:12px 4px 14px;border-bottom:1px solid #ffffff25;margin-bottom:8px}
-.v19-brand strong{font-size:20px;letter-spacing:-.035em;color:#fff!important;line-height:1.2}
-.v19-brand small{font-size:11px;color:#b9c9dd!important}
-.v19-brand-overline{font-size:9px;font-weight:800;letter-spacing:.15em;color:#9ebde2!important}
-.v19-topline{display:flex;justify-content:space-between;align-items:center;font-size:10px;letter-spacing:.1em;font-weight:800;color:#71849b;margin:4px 0 12px;text-transform:uppercase}
-.v19-topline b{color:#b4c1d0;margin:0 6px}.v19-version{letter-spacing:0;border:1px solid #dce5ef;border-radius:7px;background:#fff;padding:5px 9px;color:#2866a5}
-h1,h2,h3,h4{color:var(--v19-ink)!important;letter-spacing:-.03em!important}
-[data-testid="stHeadingWithActionElements"] h1{font-size:clamp(25px,2.4vw,34px)!important;font-weight:800!important}
-.ci-page-intro{background:#fff!important;border:1px solid var(--v19-border)!important;border-radius:12px!important;padding:12px 16px!important;margin-bottom:12px!important}
-.ci-page-intro .eyebrow{color:var(--v19-blue)!important}
-.ci-statusbar{border:1px solid var(--v19-border)!important;border-radius:10px!important;background:#fff!important;box-shadow:none!important}
-.ci-dot{background:#159a79!important}
-.home-box,.ci-panel,.ops-card,.ci-v171-kpi,.eh-kpi,.seg-kpi,.seg-analysis,.global-ci,.version-card,.seg-card,[data-testid="stMetric"]{background:#fff!important;border:1px solid var(--v19-border)!important;border-radius:13px!important;box-shadow:0 3px 14px rgba(20,44,78,.045)!important}
-.ops-hero,.ci-v171-hero{background:linear-gradient(115deg,#142c4e 0%,#23588b 100%)!important;border-radius:16px!important;box-shadow:0 10px 24px rgba(20,44,78,.11)!important}
-.ops-hero .t,.ci-v171-hero .heading{color:#fff!important}
-.eh-kpi-num,.ci-v171-kpi .num,.seg-kpi .value{color:var(--v19-navy)!important}
-.eh-big-percent{color:var(--v19-blue)!important}.eh-progress>div{background:var(--v19-blue)!important}
-.eh-kpi-icon{background:#eaf1f9!important;color:#2866a5!important}
-.eh-page-pill{border-color:var(--v19-border)!important;color:#425875!important}
-.eh-heading{color:var(--v19-navy)!important}
-.stButton>button[kind="primary"],.stFormSubmitButton>button[kind="primary"],.stDownloadButton>button[kind="primary"]{background:#2866a5!important;border-color:#2866a5!important;color:#fff!important;box-shadow:none!important}
-.stButton>button[kind="primary"]:hover,.stFormSubmitButton>button[kind="primary"]:hover{background:#1c528a!important;border-color:#1c528a!important}
-.stButton>button,.stDownloadButton>button,.stFormSubmitButton>button{border-radius:9px!important;min-height:39px;font-weight:600!important}
-[data-testid="stTabs"] [data-baseweb="tab-list"]{gap:4px!important;border-bottom:1px solid #dfe6ef!important}
-[data-testid="stTabs"] button[data-baseweb="tab"]{border-radius:8px 8px 0 0!important;font-size:13px!important}
-[data-testid="stTabs"] [aria-selected="true"]{color:#2866a5!important;border-bottom-color:#2866a5!important}
-[data-testid="stDataFrame"],div[data-testid="stDataEditor"]{border:1px solid var(--v19-border)!important;border-radius:11px!important;overflow:hidden}
-[data-testid="stExpander"]{border:1px solid var(--v19-border)!important;border-radius:11px!important;background:#fff!important}
-[data-testid="stForm"]{border-color:var(--v19-border)!important;border-radius:12px!important}
-[data-testid="stMetric"] label{color:#65758a!important}
-[data-testid="stAlert"]{border-radius:10px!important}
-[data-testid="stDialog"] [role="dialog"]{border-radius:17px!important;border:1px solid #dfe6ef!important}
-[data-testid="stVegaLiteChart"], [data-testid="stPlotlyChart"]{border-radius:12px!important}
-@media(max-width:850px){.block-container{padding:1rem .7rem 2rem!important}.v19-brand strong{font-size:18px}.v19-topline{font-size:9px}.ci-statusbar{overflow-x:auto}.ops-hero,.ci-v171-hero{padding:18px!important}.eh-heading{font-size:25px!important}}
-</style>""",unsafe_allow_html=True)
-
-# v19.1 · Acabado visual uniforme para todas las pantallas, sin alterar los formularios.
-st.markdown("""<style>
-.v191-section-title{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#142c4e;font-size:12px;font-weight:800;letter-spacing:.085em;margin:19px 0 12px}
-.v191-section-title span{color:#8292a7;font-size:11px;font-weight:500;letter-spacing:0}
-.v191-card{background:#fff;border:1px solid #dfe6ef;border-radius:13px;padding:17px 19px;min-height:120px;box-shadow:0 3px 14px #142c4e08}
-.v191-card-top{display:flex;align-items:center;justify-content:space-between;color:#64748b;font-size:12px;font-weight:650}
-.v191-card-top b{font-size:19px}.v191-card-value{font-size:32px;font-weight:850;letter-spacing:-.04em;color:#142c4e;margin-top:8px;line-height:1.2}
-.v191-card-foot{font-size:10px;color:#8390a3;margin-top:6px}
-[data-testid="stSidebar"] .ci-section-label{border-top:1px solid #ffffff18;padding-top:12px}
-[data-testid="stSidebar"] [data-testid="stButton"] button{transition:background .15s ease,border-color .15s ease}
-[data-testid="stMetric"]{padding:14px!important}
-[data-testid="stDataFrame"]{background:white!important}
-[data-testid="stFileUploader"]{border-radius:12px!important}
-[data-testid="stForm"]{background:#fff!important;padding:17px!important}
-[data-testid="stExpander"] summary{font-weight:650!important}
-[data-testid="stTabs"]{margin-top:8px!important}
-@media(max-width:900px){.v191-card{min-height:106px;padding:12px}.v191-card-value{font-size:27px}.v191-section-title{display:block}.v191-section-title span{display:block;margin-top:5px}}
-</style>""",unsafe_allow_html=True)
-
 {'Inicio':render_inicio,'Notificaciones':render_notificaciones,'Mis justificantes':render_mis_justificantes,'Control de ausencias':render_control_ausencias,'Solicitudes':render_solicitudes,'Avisos':render_avisos,'Cuadrante':render_cuadrante,'Técnicos':render_tecnicos,
  'Guardias':render_guardias,'Horas extra':render_he,'Seguimiento CI':render_seguimiento_ci,'Informes':render_informes,'Versiones':render_versiones,'Configuración':render_config}[pagina]()
 st.divider()
-st.caption(f'Gestión Técnicos CI · v{VERSION_APP} · Indra Group / RPECII')
+st.caption('Gestión Técnicos CI · REPSOL · Indra Group / RPECII')
+
 
 
