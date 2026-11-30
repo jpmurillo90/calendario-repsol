@@ -34,7 +34,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
-VERSION_APP = "19.0"
+VERSION_APP = "19.1"
 st.set_page_config(page_title=f"Gestión Técnicos CI · v{VERSION_APP}", page_icon="🏭", layout="wide", initial_sidebar_state="expanded")
 st.markdown("""<style>
 /* v17.5 · Diseño de diálogos, tablas y acciones empresariales */
@@ -1074,15 +1074,18 @@ st.markdown("""<style>
 
 # v17.2 · Navegación agrupada por funciones y persistente por sesión.
 ES_TECNICO = st.session_state.rol_actual == 'Tecnico'
+# v19.1: navegación corporativa reorganizada, conservando todos los destinos.
 GRUPOS_MENU = (
-    [('MI ESPACIO', [('🏠 Inicio', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones'), ('📨 Solicitudes', 'Solicitudes'), ('📎 Mis justificantes', 'Mis justificantes')]),
-      ('OPERATIVA', [('📅 Cuadrante', 'Cuadrante'), ('🛡️ Guardias', 'Guardias'), ('🖥️ Seguimiento CI', 'Seguimiento CI')]),
-      ('CONSULTA', [('👥 Técnicos', 'Técnicos')])]
+    [('MI ESPACIO', [('🏠 Mi panel', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones'), ('📨 Mis solicitudes', 'Solicitudes'), ('📎 Mis justificantes', 'Mis justificantes')]),
+     ('PLANIFICACIÓN', [('📅 Cuadrante', 'Cuadrante'), ('🛡️ Guardias', 'Guardias')]),
+     ('OPERATIVA IT', [('🖥️ Seguimiento CI', 'Seguimiento CI')]),
+     ('DIRECTORIO', [('👥 Técnicos', 'Técnicos')])]
     if ES_TECNICO else
-    [('PANEL PRINCIPAL', [('🏠 Inicio', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones')]),
-      ('OPERATIVA', [('📅 Cuadrante', 'Cuadrante'), ('📋 Control de ausencias', 'Control de ausencias'), ('🛡️ Guardias', 'Guardias'), ('🖥️ Seguimiento CI', 'Seguimiento CI'), ('⏱️ Horas extra', 'Horas extra')]),
-      ('PERSONAL', [('📨 Solicitudes', 'Solicitudes'), ('👥 Técnicos', 'Técnicos'), ('📢 Avisos', 'Avisos')]),
-      ('ADMINISTRACIÓN', [('📊 Informes', 'Informes'), ('⚙️ Configuración', 'Configuración'), ('🧩 Versiones', 'Versiones')])]
+    [('CENTRO DE OPERACIONES', [('🏠 Dashboard', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones')]),
+     ('PERSONAL Y PLANIFICACIÓN', [('📅 Cuadrante', 'Cuadrante'), ('📨 Solicitudes', 'Solicitudes'), ('📋 Control de ausencias', 'Control de ausencias'), ('🛡️ Guardias', 'Guardias'), ('⏱️ Horas extra', 'Horas extra'), ('👥 Técnicos', 'Técnicos')]),
+     ('OPERATIVA IT', [('🖥️ Seguimiento CI', 'Seguimiento CI'), ('📊 Informes', 'Informes')]),
+     ('COMUNICACIONES', [('📢 Avisos', 'Avisos')]),
+     ('ADMINISTRACIÓN', [('⚙️ Configuración', 'Configuración'), ('🧩 Versiones', 'Versiones')])]
 )
 permitidas = {dest for _, items in GRUPOS_MENU for _, dest in items}
 if st.session_state.get('v172_pagina') not in permitidas:
@@ -1124,7 +1127,24 @@ if 'aviso_email_planificacion' in st.session_state:
     else:
         st.warning('📧 ' + mensaje)
 st.markdown(f'<div class="v19-topline"><span>GESTIÓN TÉCNICOS CI <b>/</b> {escape(pagina)}</span><span class="v19-version">v{VERSION_APP}</span></div>', unsafe_allow_html=True)
-st.title(pagina)
+st.title('Centro de operaciones' if pagina == 'Inicio' and not ES_TECNICO else ('Mi panel' if pagina == 'Inicio' else pagina))
+DESCRIPCIONES_V191 = {
+    'Inicio':'Visión global, prioridades y disponibilidad del equipo',
+    'Cuadrante':'Planificación y disponibilidad del personal por complejo',
+    'Solicitudes':'Vacaciones, HLD, HE y aprobaciones',
+    'Control de ausencias':'Registro, edición, justificantes y seguimiento',
+    'Mis justificantes':'Documentación solicitada por coordinación',
+    'Guardias':'Turnos de guardia y activaciones',
+    'Horas extra':'Saldos, movimientos y registro de horas',
+    'Seguimiento CI':'Tickets, actuaciones y equipos intervenidos',
+    'Técnicos':'Directorio y fichas del personal',
+    'Avisos':'Comunicaciones del equipo',
+    'Notificaciones':'Alertas y avisos personales',
+    'Informes':'Indicadores y exportaciones operativas',
+    'Configuración':'Administración, auditoría y copias de seguridad',
+    'Versiones':'Historial de actualizaciones',
+}
+st.caption(DESCRIPCIONES_V191.get(pagina, 'Gestión operativa de complejos industriales'))
 st.markdown(f'<div class="ci-page-intro"><div><div class="eyebrow">Gestión operativa CI</div><div class="context">{escape(centro)} · Ejercicio {dd_anio}</div></div><span class="ci-badge info">{escape(st.session_state.rol_actual)}</span></div>', unsafe_allow_html=True)
 st.markdown(
     f'<div class="ci-statusbar">'
@@ -1959,9 +1979,37 @@ def render_avisos():
             if guardar_portal({RUTA_AVISOS_COORD:nuevo},f"Aviso archivado: {a.get('titulo')}",'Avisos'): st.rerun()
 
 
+def render_v191_resumen():
+    """Indicadores en tiempo real; no modifica registros ni persistencia."""
+    hoy = date.today()
+    propios = [x for x in AUSENCIAS_CONTROL if x.get('tecnico') in visibles]
+    pendientes = [x for x in SOLICITUDES if x.get('estado') == 'Pendiente' and (x.get('tecnico') in visibles)]
+    just_pend = [x for x in propios if x.get('requiere_justificante') and x.get('estado_justificante') not in ('Validado', 'No requerido')]
+    sin_revisar = [x for x in propios if x.get('estado_justificante') in ('Enviado', 'Recibido', 'Requiere subsanación')]
+    st.markdown('<div class="v191-section-title">CENTRO DE OPERACIONES <span>Indicadores actualizados desde los registros</span></div>', unsafe_allow_html=True)
+    columnas = st.columns(4)
+    tarjetas = [
+        ('Técnicos activos', len(visibles), '👥', 'Personal del CI seleccionado'),
+        ('Solicitudes pendientes', len(pendientes), '📨', 'Pendientes de coordinación'),
+        ('Justificantes pendientes', len(just_pend), '📎', 'Documentación por gestionar'),
+        ('Por revisar / subsanar', len(sin_revisar), '📝', 'Estados que requieren seguimiento'),
+    ]
+    for col, (titulo, numero, icono, detalle) in zip(columnas, tarjetas):
+        col.markdown(f'<div class="v191-card"><div class="v191-card-top"><span>{escape(titulo)}</span><b>{icono}</b></div><div class="v191-card-value">{numero}</div><div class="v191-card-foot">{escape(detalle)}</div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="v191-section-title">ACCESOS DIRECTOS <span>Gestiona las tareas más frecuentes</span></div>', unsafe_allow_html=True)
+    atajos = [('📨 Solicitudes', 'Solicitudes'), ('📋 Ausencias', 'Control de ausencias'), ('🖥️ Seguimiento CI', 'Seguimiento CI'), ('📊 Informes', 'Informes')]
+    for col, (etiqueta, destino) in zip(st.columns(4), atajos):
+        if col.button(etiqueta, key=f'v191_acceso_{destino}', use_container_width=True):
+            st.session_state['v172_pagina'] = destino
+            st.rerun()
+    if pendientes or just_pend:
+        st.info(f'Pendientes de gestión: {len(pendientes)} solicitudes y {len(just_pend)} justificantes sin validar.')
+    st.divider()
+
 def render_inicio():
     if ES_TECNICO:
         render_mi_espacio(); return
+    render_v191_resumen()
     st.markdown('''<style>
     .home-box {--accent:#64748b;--surface:#f1f5f9;--ink:#334155;
       background:var(--surface);color:var(--ink);border:1px solid #dbe3ea;
@@ -4670,6 +4718,25 @@ h1,h2,h3,h4{color:var(--v19-ink)!important;letter-spacing:-.03em!important}
 [data-testid="stDialog"] [role="dialog"]{border-radius:17px!important;border:1px solid #dfe6ef!important}
 [data-testid="stVegaLiteChart"], [data-testid="stPlotlyChart"]{border-radius:12px!important}
 @media(max-width:850px){.block-container{padding:1rem .7rem 2rem!important}.v19-brand strong{font-size:18px}.v19-topline{font-size:9px}.ci-statusbar{overflow-x:auto}.ops-hero,.ci-v171-hero{padding:18px!important}.eh-heading{font-size:25px!important}}
+</style>""",unsafe_allow_html=True)
+
+# v19.1 · Acabado visual uniforme para todas las pantallas, sin alterar los formularios.
+st.markdown("""<style>
+.v191-section-title{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#142c4e;font-size:12px;font-weight:800;letter-spacing:.085em;margin:19px 0 12px}
+.v191-section-title span{color:#8292a7;font-size:11px;font-weight:500;letter-spacing:0}
+.v191-card{background:#fff;border:1px solid #dfe6ef;border-radius:13px;padding:17px 19px;min-height:120px;box-shadow:0 3px 14px #142c4e08}
+.v191-card-top{display:flex;align-items:center;justify-content:space-between;color:#64748b;font-size:12px;font-weight:650}
+.v191-card-top b{font-size:19px}.v191-card-value{font-size:32px;font-weight:850;letter-spacing:-.04em;color:#142c4e;margin-top:8px;line-height:1.2}
+.v191-card-foot{font-size:10px;color:#8390a3;margin-top:6px}
+[data-testid="stSidebar"] .ci-section-label{border-top:1px solid #ffffff18;padding-top:12px}
+[data-testid="stSidebar"] [data-testid="stButton"] button{transition:background .15s ease,border-color .15s ease}
+[data-testid="stMetric"]{padding:14px!important}
+[data-testid="stDataFrame"]{background:white!important}
+[data-testid="stFileUploader"]{border-radius:12px!important}
+[data-testid="stForm"]{background:#fff!important;padding:17px!important}
+[data-testid="stExpander"] summary{font-weight:650!important}
+[data-testid="stTabs"]{margin-top:8px!important}
+@media(max-width:900px){.v191-card{min-height:106px;padding:12px}.v191-card-value{font-size:27px}.v191-section-title{display:block}.v191-section-title span{display:block;margin-top:5px}}
 </style>""",unsafe_allow_html=True)
 
 {'Inicio':render_inicio,'Notificaciones':render_notificaciones,'Mis justificantes':render_mis_justificantes,'Control de ausencias':render_control_ausencias,'Solicitudes':render_solicitudes,'Avisos':render_avisos,'Cuadrante':render_cuadrante,'Técnicos':render_tecnicos,
