@@ -1425,12 +1425,15 @@ def dialogo_nueva_solicitud():
             st.error('La solicitud mixta debe estar dentro del mismo año.')
         if fechas_periodo:
             jornada_ref=min(j for _,j in fechas_periodo)
-            st.info(f'Jornada mínima del periodo: {jornada_ref:g} h. La combinación se aplicará a cada día laborable seleccionado.')
+            st.info(f'Jornada mínima del periodo: {jornada_ref:g} h. Puedes solicitar solo parte de la jornada y trabajar las horas restantes. El reparto se aplicará a cada día laborable seleccionado.')
             hld_mixta=st.number_input('Horas HLD por día',min_value=0.0,max_value=float(jornada_ref),value=float(min(4.0,jornada_ref)),step=0.5,key='sol_mixta_hld')
-            he_mixta=st.number_input('Horas HE por día',min_value=0.0,max_value=float(jornada_ref),value=float(max(0,jornada_ref-hld_mixta)),step=0.5,key='sol_mixta_he')
-            st.caption(f'Total por día: {hld_mixta+he_mixta:g} h · Debe cubrir la jornada para disfrutar el día completo.')
+            he_mixta=st.number_input('Horas HE por día',min_value=0.0,max_value=float(jornada_ref),value=float(min(1.0,max(0,jornada_ref-hld_mixta))),step=0.5,key='sol_mixta_he')
+            st.caption(f'Total solicitado por día: {hld_mixta+he_mixta:g} h · Horas de trabajo restantes: {max(0.0, jornada_ref-hld_mixta-he_mixta):g} h (para la jornada de referencia).')
         else:
             st.warning('Selecciona al menos un día laborable.')
+    if es_mixta and fechas_periodo:
+        st.markdown('#### Desglose de jornada mixta')
+        tabla([{'Fecha':f'{f:%d/%m/%Y}', 'Jornada':f'{j:g} h', 'HLD':f'{hld_mixta:g} h', 'HE':f'{he_mixta:g} h', 'Trabajo restante':f'{max(0,j-hld_mixta-he_mixta):g} h'} for f,j in fechas_periodo])
     if aplica_horas and fechas_periodo:
         st.markdown('#### Desglose del periodo')
         dias_semana=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom']
@@ -1462,10 +1465,10 @@ def dialogo_nueva_solicitud():
             elif otra.get('tipo')=='Consumir HE': reservas['HE']+=dias*float(otra.get('horas_dia') or (obtener_horas_jornada_real(t,f1.year,f1.month,f1.day)))
         disp_hld=saldo_base['HLD']-reservas['HLD']; disp_he=saldo_base['HE']-reservas['HE']
         total_hld=n_dias*hld_mixta; total_he=n_dias*he_mixta
-        valido_mixto=bool(n_dias and desde<=hasta and desde.year==hasta.year and hld_mixta+he_mixta>0 and all(abs(hld_mixta+he_mixta-j)<1e-8 for _,j in fechas_periodo) and total_hld<=disp_hld+1e-8 and total_he<=disp_he+1e-8)
+        valido_mixto=bool(n_dias and desde<=hasta and desde.year==hasta.year and hld_mixta+he_mixta>0 and all(hld_mixta+he_mixta<=j+1e-8 for _,j in fechas_periodo) and total_hld<=disp_hld+1e-8 and total_he<=disp_he+1e-8)
         st.markdown(f'**HLD:** disponibles {disp_hld:g} h · solicitadas {total_hld:g} h · restantes {disp_hld-total_hld:g} h')
         st.markdown(f'**HE:** disponibles {disp_he:g} h · solicitadas {total_he:g} h · restantes {disp_he-total_he:g} h')
-        if not valido_mixto: st.warning('La combinación debe cubrir exactamente cada jornada y respetar los saldos disponibles. Para jornadas distintas, solicita los días por separado.')
+        if not valido_mixto: st.warning('Las horas solicitadas deben ser positivas, no superar la jornada de ningún día y respetar los saldos disponibles.')
         rs={'valido':valido_mixto,'solicitado':total_hld+total_he,'unidad':'h','restante':min(disp_hld-total_hld,disp_he-total_he)}
     else:
         rs=_resumen_saldo_solicitud(t,tipo,desde,hasta,horas if aplica_horas else 0,jornada_completa if aplica_horas else False)
@@ -1557,17 +1560,80 @@ def render_control_ausencias():
     c1,c2=st.columns(2); c1.metric('Ausencias registradas',len(AUSENCIAS_CONTROL)); c2.metric('Justificantes pendientes de gestión',pendientes)
     for x in reversed(AUSENCIAS_CONTROL):
         if x.get('tecnico') not in TECNICOS: continue
+        xid=x['id']
         with st.expander(f"{x.get('tecnico')} · {x.get('desde')} a {x.get('hasta')} · {TIPOS_AUSENCIA_CONTROL.get(x.get('tipo'),x.get('tipo'))} · {x.get('estado_justificante')}"):
             st.caption('CI: '+str(x.get('ci',''))+' · Registrada por: '+str(x.get('creada_por','')))
             st.write('Documento: '+str(x.get('nombre_archivo','No adjuntado'))+' · Envío: '+str(x.get('fecha_envio','—')))
-            estados=['Pendiente','Enviado','Recibido','Validado','Requiere subsanación','No requerido']
-            estado=st.selectbox('Estado del justificante',estados,index=estados.index(x.get('estado_justificante')) if x.get('estado_justificante') in estados else 0,key='estadoaus_'+x['id'])
-            validacion=st.selectbox('Validación administrativa',['Pendiente de revisión','Validada','En revisión con RR. HH.'],index=['Pendiente de revisión','Validada','En revisión con RR. HH.'].index(x.get('validacion')) if x.get('validacion') in ['Pendiente de revisión','Validada','En revisión con RR. HH.'] else 0,key='valaus_'+x['id'])
-            if st.button('Guardar revisión',key='guardar_aus_'+x['id']):
-                nuevos=copy.deepcopy(AUSENCIAS_CONTROL)
-                for a in nuevos:
-                    if a.get('id')==x['id']: a.update(estado_justificante=estado,validacion=validacion,revisada_por=st.session_state.usuario_actual,revisada=datetime.now().isoformat(timespec='seconds'))
-                if guardar_cambios({RUTA_AUSENCIAS:nuevos},f'Revisión de justificante: {x.get("tecnico")}'): st.rerun()
+            with st.form('editar_aus_'+xid):
+                st.markdown('**Modificar ausencia**')
+                tecnico_nuevo=st.selectbox('Técnico',sorted(TECNICOS),index=sorted(TECNICOS).index(x['tecnico']),key='aus_tec_'+xid)
+                tipos=list(TIPOS_AUSENCIA_CONTROL)
+                tipo_nuevo=st.selectbox('Motivo general',tipos,index=tipos.index(x.get('tipo')) if x.get('tipo') in tipos else 0,format_func=lambda k:TIPOS_AUSENCIA_CONTROL[k],key='aus_tipo_'+xid)
+                ca,cb=st.columns(2)
+                inicio_nuevo=ca.date_input('Desde',value=date.fromisoformat(x['desde']),key='aus_ini_'+xid)
+                fin_nuevo=cb.date_input('Hasta',value=date.fromisoformat(x['hasta']),key='aus_fin_'+xid)
+                requiere_nuevo=st.checkbox('Requiere justificante',value=bool(x.get('requiere_justificante',True)),key='aus_req_'+xid)
+                notas_nuevas=st.text_area('Observaciones administrativas',value=x.get('observaciones',''),key='aus_obs_'+xid)
+                estados=['Pendiente','Enviado','Recibido','Validado','Requiere subsanación','No requerido']
+                estado=st.selectbox('Estado del justificante',estados,index=estados.index(x.get('estado_justificante')) if x.get('estado_justificante') in estados else 0,key='estadoaus_'+xid)
+                validaciones=['Pendiente de revisión','Validada','En revisión con RR. HH.']
+                validacion=st.selectbox('Validación administrativa',validaciones,index=validaciones.index(x.get('validacion')) if x.get('validacion') in validaciones else 0,key='valaus_'+xid)
+                guardar=st.form_submit_button('Guardar modificaciones',type='primary')
+            if guardar:
+                if fin_nuevo<inicio_nuevo: st.error('La fecha final es anterior a la inicial.')
+                elif (fin_nuevo-inicio_nuevo).days>90: st.error('Máximo 91 días por registro.')
+                elif any(a.get('id')!=xid and a.get('tecnico')==tecnico_nuevo and not (fin_nuevo.isoformat()<a.get('desde','') or inicio_nuevo.isoformat()>a.get('hasta','')) for a in AUSENCIAS_CONTROL):
+                    st.error('Existe otra ausencia solapada para ese técnico.')
+                else:
+                    propuesta=copy.deepcopy(REGISTROS)
+                    # Solo se retiran las marcas originales si siguen intactas.
+                    anterior_tipo=x.get('tipo','')
+                    marca_anterior=anterior_tipo if anterior_tipo in LEYENDA else 'ESM' if anterior_tipo=='CM' else 'EF' if anterior_tipo=='PR' else 'ESM'
+                    marca_nueva=tipo_nuevo if tipo_nuevo in LEYENDA else 'ESM' if tipo_nuevo=='CM' else 'EF' if tipo_nuevo=='PR' else 'ESM'
+                    anteriores=[]; conflictos=[]
+                    for i in range((date.fromisoformat(x['hasta'])-date.fromisoformat(x['desde'])).days+1):
+                        f=date.fromisoformat(x['desde'])+timedelta(days=i)
+                        if obtener_horas_jornada_real(x['tecnico'],f.year,f.month,f.day)<=0: continue
+                        k=(f.year,x['tecnico'],str(f.month),str(f.day))
+                        if tipo_registro(propuesta.get(k,''))!=marca_anterior:
+                            conflictos.append(f'{f:%d/%m/%Y}: marca original modificada')
+                        else: anteriores.append(k)
+                    if not conflictos:
+                        for k in anteriores: propuesta.pop(k,None)
+                        for i in range((fin_nuevo-inicio_nuevo).days+1):
+                            f=inicio_nuevo+timedelta(days=i)
+                            if obtener_horas_jornada_real(tecnico_nuevo,f.year,f.month,f.day)<=0: continue
+                            k=(f.year,tecnico_nuevo,str(f.month),str(f.day))
+                            if tipo_registro(propuesta.get(k,'')): conflictos.append(f'{f:%d/%m/%Y}: ya planificado')
+                            else: propuesta[k]=marca_nueva
+                    if conflictos: st.error('No se puede modificar el cuadrante: '+', '.join(conflictos))
+                    else:
+                        nuevos=copy.deepcopy(AUSENCIAS_CONTROL)
+                        for a in nuevos:
+                            if a.get('id')==xid:
+                                a.update(tecnico=tecnico_nuevo,ci=TECNICOS[tecnico_nuevo]['ci'],tipo=tipo_nuevo,desde=inicio_nuevo.isoformat(),hasta=fin_nuevo.isoformat(),requiere_justificante=requiere_nuevo,estado_justificante=estado if requiere_nuevo else 'No requerido',validacion=validacion,observaciones=notas_nuevas.strip(),modificada_por=st.session_state.usuario_actual,modificada=datetime.now().isoformat(timespec='seconds'))
+                        if guardar_cambios({RUTA_AUSENCIAS:nuevos,RUTA_BDD:serializar_registros(propuesta)},f'Ausencia modificada: {x.get("tecnico")} · {xid}'):
+                            st.success('Ausencia y cuadrante actualizados.'); st.rerun()
+            st.divider()
+            st.markdown('**Eliminar registro**')
+            confirmar=st.checkbox('Confirmo que quiero eliminar esta ausencia y retirar sus marcas del cuadrante.',key='conf_elim_aus_'+xid)
+            if st.button('Eliminar ausencia',key='elim_aus_'+xid,disabled=not confirmar,type='secondary'):
+                propuesta=copy.deepcopy(REGISTROS)
+                marca=x.get('tipo') if x.get('tipo') in LEYENDA else 'ESM' if x.get('tipo')=='CM' else 'EF' if x.get('tipo')=='PR' else 'ESM'
+                conflictos=[]; claves=[]
+                inicio=date.fromisoformat(x['desde']); fin=date.fromisoformat(x['hasta'])
+                for i in range((fin-inicio).days+1):
+                    f=inicio+timedelta(days=i)
+                    if obtener_horas_jornada_real(x['tecnico'],f.year,f.month,f.day)<=0: continue
+                    k=(f.year,x['tecnico'],str(f.month),str(f.day))
+                    if tipo_registro(propuesta.get(k,''))!=marca: conflictos.append(f'{f:%d/%m/%Y}')
+                    else: claves.append(k)
+                if conflictos: st.error('No se elimina porque estas marcas han cambiado: '+', '.join(conflictos))
+                else:
+                    for k in claves: propuesta.pop(k,None)
+                    nuevos=[a for a in AUSENCIAS_CONTROL if a.get('id')!=xid]
+                    if guardar_cambios({RUTA_AUSENCIAS:nuevos,RUTA_BDD:serializar_registros(propuesta)},f'Ausencia eliminada: {x.get("tecnico")} · {xid}'):
+                        st.success('Ausencia eliminada y cuadrante actualizado.'); st.rerun()
     st.caption('Los adjuntos no se almacenan en GitHub. Se conservan exclusivamente en el buzón autorizado que recibe el correo.')
 
 def render_mis_justificantes():
@@ -4412,5 +4478,7 @@ h1,h2,h3{color:#0f172a!important;letter-spacing:-.035em!important}
  'Guardias':render_guardias,'Horas extra':render_he,'Seguimiento CI':render_seguimiento_ci,'Informes':render_informes,'Versiones':render_versiones,'Configuración':render_config}[pagina]()
 st.divider()
 st.caption('Gestión Técnicos CI · REPSOL · Indra Group / RPECII')
+
+
 
 
