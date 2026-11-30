@@ -67,6 +67,7 @@ RUTA_CONFIG_NOTIFICACIONES = "config_notificaciones_repsol.json"
 RUTA_SEGUIMIENTO_CI = "seguimiento_ci_repsol.json"
 RUTA_TICKETS_CI = "tickets_seguimiento_ci_repsol.json"
 RUTA_SOLICITUDES = "solicitudes_repsol.json"
+RUTA_AUSENCIAS = "ausencias_control_repsol.json"
 RUTA_AVISOS_COORD = "avisos_coordinacion_repsol.json"
 RUTA_NOTIFICACIONES_LEIDAS = "notificaciones_leidas_repsol.json"
 CONFIG_NOTIFICACIONES_DEFAULT = {
@@ -440,6 +441,26 @@ def enviar_email(asunto, mensaje, destinatario=None):
 
 
 
+def enviar_justificante_email(asunto, mensaje, archivo, nombre, destinatario=None):
+    """Transmite un adjunto directamente por SMTP; no se persiste el contenido."""
+    usuario=str(secreto('GMAIL_USUARIO','')).strip()
+    clave=str(secreto('GMAIL_APP_PASSWORD','')).replace(' ','').strip()
+    destino=str(destinatario or secreto('GMAIL_DESTINATARIO','')).strip()
+    if not (usuario and clave and destino): return False,'Configura el correo de coordinación en Secrets.'
+    import mimetypes
+    tipo=mimetypes.guess_type(nombre)[0] or 'application/octet-stream'
+    principal,subtipo=tipo.split('/',1)
+    if tipo not in ('application/pdf','image/jpeg','image/png'): return False,'Formato no permitido.'
+    email=EmailMessage(); email['From']=usuario; email['To']=destino; email['Subject']=asunto
+    email.set_content(mensaje)
+    email.add_attachment(archivo,maintype=principal,subtype=subtipo,filename=nombre)
+    try:
+        with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=20) as smtp:
+            smtp.login(usuario,clave); smtp.send_message(email)
+        return True,'Justificante enviado a coordinación.'
+    except (smtplib.SMTPException,OSError) as exc:
+        return False,f'No se ha podido enviar el justificante: {exc}'
+
 def enviar_email_html(asunto, html, destinatario=None):
     """Envía un correo HTML mediante la misma cuenta Gmail configurada."""
     gmail_usuario = str(secreto("GMAIL_USUARIO", "")).strip()
@@ -685,7 +706,7 @@ EDITOR = st.session_state.rol_actual == 'Editor'
 
 # -------------------- Persistencia compatible y verificable --------------------
 ARCHIVOS = [RUTA_BDD, RUTA_FESTIVOS, RUTA_FESTIVOS_META, RUTA_HE, RUTA_CONFIG_ANUAL,
-            RUTA_HORARIOS_CI, RUTA_HLD_ANUAL, RUTA_PRL, RUTA_TECNICOS, RUTA_GUARDIAS, RUTA_ACTIVACIONES, RUTA_PERFILES, RUTA_VEHICULOS, RUTA_CONFIG_NOTIFICACIONES, RUTA_SEGUIMIENTO_CI, RUTA_TICKETS_CI, RUTA_SOLICITUDES, RUTA_AVISOS_COORD, RUTA_NOTIFICACIONES_LEIDAS, 'auditoria_repsol.json']
+            RUTA_HORARIOS_CI, RUTA_HLD_ANUAL, RUTA_PRL, RUTA_TECNICOS, RUTA_GUARDIAS, RUTA_ACTIVACIONES, RUTA_PERFILES, RUTA_VEHICULOS, RUTA_CONFIG_NOTIFICACIONES, RUTA_SEGUIMIENTO_CI, RUTA_TICKETS_CI, RUTA_SOLICITUDES, RUTA_AUSENCIAS, RUTA_AVISOS_COORD, RUTA_NOTIFICACIONES_LEIDAS, 'auditoria_repsol.json']
 TOKEN, GIST = secreto('GITHUB_TOKEN', ''), secreto('GIST_ID', '')
 REMOTE = bool(TOKEN and GIST)
 HEADERS = {'Authorization': f'Bearer {TOKEN}', 'Accept': 'application/vnd.github+json'}
@@ -835,6 +856,7 @@ if not isinstance(TICKETS_CI, list):
     st.error("Formato no válido en tickets_seguimiento_ci_repsol.json")
     st.stop()
 SOLICITUDES = cargar_json(RUTA_SOLICITUDES, [])
+AUSENCIAS_CONTROL = cargar_json(RUTA_AUSENCIAS, [])
 AVISOS_COORD = cargar_json(RUTA_AVISOS_COORD, [])
 NOTIFICACIONES_LEIDAS = cargar_json(RUTA_NOTIFICACIONES_LEIDAS, {})
 REGISTROS_GUARDIAS = cargar_json(RUTA_GUARDIAS, [])
@@ -959,12 +981,12 @@ st.markdown("""<style>
 # v17.2 · Navegación agrupada por funciones y persistente por sesión.
 ES_TECNICO = st.session_state.rol_actual == 'Tecnico'
 GRUPOS_MENU = (
-    [('MI ESPACIO', [('🏠 Inicio', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones'), ('📨 Solicitudes', 'Solicitudes')]),
+    [('MI ESPACIO', [('🏠 Inicio', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones'), ('📨 Solicitudes', 'Solicitudes'), ('📎 Mis justificantes', 'Mis justificantes')]),
       ('OPERATIVA', [('📅 Cuadrante', 'Cuadrante'), ('🛡️ Guardias', 'Guardias'), ('🖥️ Seguimiento CI', 'Seguimiento CI')]),
       ('CONSULTA', [('👥 Técnicos', 'Técnicos')])]
     if ES_TECNICO else
     [('PANEL PRINCIPAL', [('🏠 Inicio', 'Inicio'), ('🔔 Notificaciones', 'Notificaciones')]),
-      ('OPERATIVA', [('📅 Cuadrante', 'Cuadrante'), ('🛡️ Guardias', 'Guardias'), ('🖥️ Seguimiento CI', 'Seguimiento CI'), ('⏱️ Horas extra', 'Horas extra')]),
+      ('OPERATIVA', [('📅 Cuadrante', 'Cuadrante'), ('📋 Control de ausencias', 'Control de ausencias'), ('🛡️ Guardias', 'Guardias'), ('🖥️ Seguimiento CI', 'Seguimiento CI'), ('⏱️ Horas extra', 'Horas extra')]),
       ('PERSONAL', [('📨 Solicitudes', 'Solicitudes'), ('👥 Técnicos', 'Técnicos'), ('📢 Avisos', 'Avisos')]),
       ('ADMINISTRACIÓN', [('📊 Informes', 'Informes'), ('⚙️ Configuración', 'Configuración'), ('🧩 Versiones', 'Versiones')])]
 )
@@ -1202,9 +1224,9 @@ def render_mi_espacio():
 
 def _crear_registros_solicitud(sol):
     tipo=sol.get('tipo'); t=sol.get('tecnico'); ini=_parse_fecha_iso(sol.get('desde')); fin=_parse_fecha_iso(sol.get('hasta'))
-    if tipo not in ('Vacaciones','Vacaciones año anterior','VPA','HLD','Consumir HE') or not ini or not fin:
+    if tipo not in ('Vacaciones','Vacaciones año anterior','VPA','HLD','Consumir HE','HLD + HE') or not ini or not fin:
         return None,'La solicitud no genera automáticamente cuadrante.'
-    codigo={'Vacaciones':'V','Vacaciones año anterior':'VPA','VPA':'VPA','HLD':'HLD','Consumir HE':'HE'}[tipo]
+    codigo={'Vacaciones':'V','Vacaciones año anterior':'VPA','VPA':'VPA','HLD':'HLD','Consumir HE':'HE','HLD + HE':'HE+HLD'}[tipo]
     fechas=[ini+timedelta(days=i) for i in range((fin-ini).days+1)]
     fechas=[f for f in fechas if obtener_horas_jornada_real(t,f.year,f.month,f.day)>0]
     propuesta=copy.deepcopy(REGISTROS)
@@ -1213,7 +1235,12 @@ def _crear_registros_solicitud(sol):
         existente=tipo_registro(propuesta.get(k,''))
         if existente:
             return None,f'El {f:%d/%m/%Y} ya tiene planificación ({LEYENDA.get(existente,(existente,""))[0]}).'
-        if codigo in ('HLD','HE'):
+        if codigo=='HE+HLD':
+            he=float(sol.get('he_horas_dia',0) or 0); hld=float(sol.get('hld_horas_dia',0) or 0)
+            if he<0 or hld<0 or he+hld<=0 or he+hld>jornada+1e-9:
+                return None,f'Distribución HE/HLD inválida el {f:%d/%m}: {he:g}+{hld:g} h, jornada {jornada:g} h.'
+            propuesta[k]={'tipo':'HE+HLD','he_horas':he,'hld_horas':hld,'anio':f.year,'tec':t}
+        elif codigo in ('HLD','HE'):
             horas=jornada if sol.get('jornada_completa', False) else float(sol.get('horas_dia') or jornada)
             if horas<=0 or horas>jornada:
                 return None,f'{codigo} inválidas el {f:%d/%m}: {horas:g} h sobre jornada {jornada:g} h.'
@@ -1224,8 +1251,8 @@ def _crear_registros_solicitud(sol):
     claves=('V','VPA','HLD','HE')
     if any(saldo[x]<-1e-9 for x in claves):
         return None,'La aprobación superaría el saldo disponible del técnico.'
-    unidad='hora(s)' if codigo in ('HLD','HE') else 'día(s) laborable(s)'
-    cantidad=sum((float(obtener_horas_jornada_real(t,f.year,f.month,f.day)) if sol.get('jornada_completa', False) else float(sol.get('horas_dia') or obtener_horas_jornada_real(t,f.year,f.month,f.day))) for f in fechas) if codigo in ('HLD','HE') else len(fechas)
+    unidad='hora(s)' if codigo in ('HLD','HE','HE+HLD') else 'día(s) laborable(s)'
+    cantidad=sum((float(obtener_horas_jornada_real(t,f.year,f.month,f.day)) if sol.get('jornada_completa', False) else float(sol.get('horas_dia') or obtener_horas_jornada_real(t,f.year,f.month,f.day))) for f in fechas) if codigo in ('HLD','HE') else (len(fechas)*(float(sol.get('he_horas_dia',0))+float(sol.get('hld_horas_dia',0))) if codigo=='HE+HLD' else len(fechas))
     return propuesta,f'{cantidad:g} {unidad} incorporados al cuadrante.'
 
 def _cancelar_registros_solicitud(sol_cancelacion):
@@ -1234,7 +1261,7 @@ def _cancelar_registros_solicitud(sol_cancelacion):
     if not origen: return None,None,'No se encuentra la solicitud original.'
     if origen.get('estado')!='Aprobada': return None,None,'La solicitud original ya no está en estado Aprobada.'
     t=origen.get('tecnico'); ini=_parse_fecha_iso(origen.get('desde')); fin=_parse_fecha_iso(origen.get('hasta'))
-    mapa={'Vacaciones':'V','Vacaciones año anterior':'VPA','VPA':'VPA','HLD':'HLD','Consumir HE':'HE'}
+    mapa={'Vacaciones':'V','Vacaciones año anterior':'VPA','VPA':'VPA','HLD':'HLD','Consumir HE':'HE','HLD + HE':'HE+HLD'}
     esperado=mapa.get(origen.get('tipo'))
     if not esperado or not ini or not fin: return None,None,'Este tipo de solicitud no admite cancelación automática.'
     propuesta=copy.deepcopy(REGISTROS); retirados=0
@@ -1360,9 +1387,10 @@ def dialogo_retirar_solicitud(identificador_fila, t):
 @st.dialog('Nueva solicitud', width='large')
 def dialogo_nueva_solicitud():
     t=tecnico_sesion(); st.caption('Completa los datos de la ausencia. Se calcularán automáticamente los saldos y los solapamientos.')
-    tipo=st.selectbox('Tipo',['Vacaciones','Vacaciones año anterior','HLD','Consumir HE'],key='sol_tipo')
+    tipo=st.selectbox('Tipo',['Vacaciones','Vacaciones año anterior','HLD','Consumir HE','HLD + HE'],key='sol_tipo')
     c1,c2=st.columns(2); desde=c1.date_input('Desde',date.today(),key='sol_desde'); hasta=c2.date_input('Hasta',date.today(),key='sol_hasta')
     aplica_horas=tipo in ('HLD','Consumir HE')
+    es_mixta=tipo=='HLD + HE'
     fechas_periodo=[]
     if hasta>=desde:
         for i in range((hasta-desde).days+1):
@@ -1391,6 +1419,18 @@ def dialogo_nueva_solicitud():
     else:
         st.number_input('Horas por día (solo HLD / HE)',min_value=0.0,max_value=24.0,value=0.0,step=.5,disabled=True,key=f'sol_horas_off_{tipo}_{desde.isoformat()}_{hasta.isoformat()}')
 
+    he_mixta=hld_mixta=0.0
+    if es_mixta:
+        if desde.year!=hasta.year:
+            st.error('La solicitud mixta debe estar dentro del mismo año.')
+        if fechas_periodo:
+            jornada_ref=min(j for _,j in fechas_periodo)
+            st.info(f'Jornada mínima del periodo: {jornada_ref:g} h. La combinación se aplicará a cada día laborable seleccionado.')
+            hld_mixta=st.number_input('Horas HLD por día',min_value=0.0,max_value=float(jornada_ref),value=float(min(4.0,jornada_ref)),step=0.5,key='sol_mixta_hld')
+            he_mixta=st.number_input('Horas HE por día',min_value=0.0,max_value=float(jornada_ref),value=float(max(0,jornada_ref-hld_mixta)),step=0.5,key='sol_mixta_he')
+            st.caption(f'Total por día: {hld_mixta+he_mixta:g} h · Debe cubrir la jornada para disfrutar el día completo.')
+        else:
+            st.warning('Selecciona al menos un día laborable.')
     if aplica_horas and fechas_periodo:
         st.markdown('#### Desglose del periodo')
         dias_semana=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom']
@@ -1407,9 +1447,30 @@ def dialogo_nueva_solicitud():
         tabla(filas_desglose)
         st.markdown(f"**Total del periodo: {total_periodo:g} h**")
 
-    rs=_resumen_saldo_solicitud(t,tipo,desde,hasta,horas if aplica_horas else 0,jornada_completa if aplica_horas else False)
-    titulo={'Vacaciones':'Vacaciones','Vacaciones año anterior':'Vacaciones año anterior','HLD':'HLD','Consumir HE':'Horas extra'}[tipo]
-    st.markdown(f"""<div class='balance-head' style='margin:8px 0 14px'><h3>Saldo disponible · {escape(titulo)}</h3><p>Saldo anual actualizado y solicitudes pendientes ya reservadas.</p></div><div class='seg-grid'><div class='seg-kpi'><div class='label'>SALDO ACTUAL</div><div class='value'>{rs['saldo_actual']:g} {rs['unidad']}</div><div class='sub'>Saldo consolidado</div></div><div class='seg-kpi'><div class='label'>PENDIENTE DE APROBACIÓN</div><div class='value'>{rs['reservado']:g} {rs['unidad']}</div><div class='sub'>Ya reservado</div></div><div class='seg-kpi total'><div class='label'>DISPONIBLE PARA SOLICITAR</div><div class='value'>{rs['disponible']:g} {rs['unidad']}</div><div class='sub'>Saldo utilizable ahora</div></div><div class='seg-kpi'><div class='label'>ESTA SOLICITUD</div><div class='value'>{rs['solicitado']:g} {rs['unidad']}</div><div class='sub'>Consumo calculado</div></div><div class='seg-kpi'><div class='label'>SALDO RESTANTE</div><div class='value'>{rs['restante']:g} {rs['unidad']}</div><div class='sub'>Si se aprueba</div></div></div>""",unsafe_allow_html=True)
+    if es_mixta:
+        _,saldo_base=saldos(t,desde.year)
+        n_dias=len(fechas_periodo)
+        reservas={'HLD':0.0,'HE':0.0}
+        for otra in SOLICITUDES:
+            if otra.get('tecnico')!=t or otra.get('estado')!='Pendiente' or otra.get('solicitud_origen'): continue
+            f1=_parse_fecha_iso(otra.get('desde')); f2=_parse_fecha_iso(otra.get('hasta'))
+            if not f1 or not f2 or f1.year!=desde.year: continue
+            dias=sum(obtener_horas_jornada_real(t,(f1+timedelta(days=i)).year,(f1+timedelta(days=i)).month,(f1+timedelta(days=i)).day)>0 for i in range((f2-f1).days+1)) if f2>=f1 else 0
+            if otra.get('tipo')=='HLD + HE':
+                reservas['HLD']+=dias*float(otra.get('hld_horas_dia',0)); reservas['HE']+=dias*float(otra.get('he_horas_dia',0))
+            elif otra.get('tipo')=='HLD': reservas['HLD']+=dias*float(otra.get('horas_dia') or (obtener_horas_jornada_real(t,f1.year,f1.month,f1.day)))
+            elif otra.get('tipo')=='Consumir HE': reservas['HE']+=dias*float(otra.get('horas_dia') or (obtener_horas_jornada_real(t,f1.year,f1.month,f1.day)))
+        disp_hld=saldo_base['HLD']-reservas['HLD']; disp_he=saldo_base['HE']-reservas['HE']
+        total_hld=n_dias*hld_mixta; total_he=n_dias*he_mixta
+        valido_mixto=bool(n_dias and desde<=hasta and desde.year==hasta.year and hld_mixta+he_mixta>0 and all(abs(hld_mixta+he_mixta-j)<1e-8 for _,j in fechas_periodo) and total_hld<=disp_hld+1e-8 and total_he<=disp_he+1e-8)
+        st.markdown(f'**HLD:** disponibles {disp_hld:g} h · solicitadas {total_hld:g} h · restantes {disp_hld-total_hld:g} h')
+        st.markdown(f'**HE:** disponibles {disp_he:g} h · solicitadas {total_he:g} h · restantes {disp_he-total_he:g} h')
+        if not valido_mixto: st.warning('La combinación debe cubrir exactamente cada jornada y respetar los saldos disponibles. Para jornadas distintas, solicita los días por separado.')
+        rs={'valido':valido_mixto,'solicitado':total_hld+total_he,'unidad':'h','restante':min(disp_hld-total_hld,disp_he-total_he)}
+    else:
+        rs=_resumen_saldo_solicitud(t,tipo,desde,hasta,horas if aplica_horas else 0,jornada_completa if aplica_horas else False)
+    titulo={'Vacaciones':'Vacaciones','Vacaciones año anterior':'Vacaciones año anterior','HLD':'HLD','Consumir HE':'Horas extra','HLD + HE':'Jornada mixta'}[tipo]
+    if not es_mixta: st.markdown(f"""<div class='balance-head' style='margin:8px 0 14px'><h3>Saldo disponible · {escape(titulo)}</h3><p>Saldo anual actualizado y solicitudes pendientes ya reservadas.</p></div><div class='seg-grid'><div class='seg-kpi'><div class='label'>SALDO ACTUAL</div><div class='value'>{rs['saldo_actual']:g} {rs['unidad']}</div><div class='sub'>Saldo consolidado</div></div><div class='seg-kpi'><div class='label'>PENDIENTE DE APROBACIÓN</div><div class='value'>{rs['reservado']:g} {rs['unidad']}</div><div class='sub'>Ya reservado</div></div><div class='seg-kpi total'><div class='label'>DISPONIBLE PARA SOLICITAR</div><div class='value'>{rs['disponible']:g} {rs['unidad']}</div><div class='sub'>Saldo utilizable ahora</div></div><div class='seg-kpi'><div class='label'>ESTA SOLICITUD</div><div class='value'>{rs['solicitado']:g} {rs['unidad']}</div><div class='sub'>Consumo calculado</div></div><div class='seg-kpi'><div class='label'>SALDO RESTANTE</div><div class='value'>{rs['restante']:g} {rs['unidad']}</div><div class='sub'>Si se aprueba</div></div></div>""",unsafe_allow_html=True)
     if hasta<desde: st.error('La fecha final no puede ser anterior a la inicial.')
     elif rs['solicitado']<=0: st.warning('El periodo seleccionado no contiene jornadas laborables computables.')
     elif rs['restante']<0: st.error(f"Saldo insuficiente. La solicitud supera en {abs(rs['restante']):g} {rs['unidad']} el saldo realmente disponible.")
@@ -1427,7 +1488,7 @@ def dialogo_nueva_solicitud():
         revisado=st.checkbox('He revisado el solapamiento y deseo enviar la solicitud igualmente.',key='sol_confirma_solapamiento')
         confirmar_envio=st.button('Confirmar y enviar solicitud',type='primary',disabled=not revisado,key='sol_enviar_confirmado')
     if enviar and not conflictos or confirmar_envio:
-        sol={'id':_id_estable(t,tipo,desde,hasta,datetime.now().isoformat()),'tecnico':t,'ci':TECNICOS[t]['ci'],'tipo':tipo,'desde':desde.isoformat(),'hasta':hasta.isoformat(),'horas_dia':horas if aplica_horas and not jornada_completa else 0,'jornada_completa':jornada_completa if aplica_horas else False,'comentario':comentario.strip(),'estado':'Pendiente','creada':datetime.now().isoformat(timespec='seconds'),'creada_por':st.session_state.usuario_actual,'solapamiento_detectado':bool(conflictos),'solapamiento_confirmado_tecnico':bool(conflictos)}
+        sol={'id':_id_estable(t,tipo,desde,hasta,datetime.now().isoformat()),'tecnico':t,'ci':TECNICOS[t]['ci'],'tipo':tipo,'desde':desde.isoformat(),'hasta':hasta.isoformat(),'horas_dia':horas if aplica_horas and not jornada_completa else 0,'he_horas_dia':he_mixta if es_mixta else 0,'hld_horas_dia':hld_mixta if es_mixta else 0,'jornada_completa':jornada_completa if aplica_horas else False,'comentario':comentario.strip(),'estado':'Pendiente','creada':datetime.now().isoformat(timespec='seconds'),'creada_por':st.session_state.usuario_actual,'solapamiento_detectado':bool(conflictos),'solapamiento_confirmado_tecnico':bool(conflictos)}
         nuevo=SOLICITUDES+[sol]
         if guardar_portal({RUTA_SOLICITUDES:nuevo},f'Solicitud creada: {t} · {tipo} · {desde} a {hasta}','Solicitudes'):
             destino=str(secreto('GMAIL_DESTINATARIO','')).strip()
@@ -1454,6 +1515,90 @@ def dialogo_cancelacion_aprobada(t, propias):
                     destino=str(secreto('GMAIL_DESTINATARIO','')).strip()
                     if destino: enviar_email(f"Cancelación solicitada · {t} · {origen.get('tipo')}",f"{t} ({TECNICOS[t]['ci']}) solicita cancelar una solicitud aprobada.\n\nTipo: {origen.get('tipo')}\nPeriodo: {origen.get('desde')} a {origen.get('hasta')}\nMotivo: {motivo or '—'}",destino)
                     st.rerun()
+
+TIPOS_AUSENCIA_CONTROL = {'BL':'Baja laboral','EBM':'Enfermedad con baja médica','ESM':'Enfermedad sin baja médica','FF1':'Fallecimiento familiar primer grado','FF2':'Fallecimiento familiar segundo grado','EF':'Enfermedad familiar','CM':'Consulta médica','PR':'Permiso retribuido','OT':'Otros'}
+
+def render_control_ausencias():
+    if not EDITOR:
+        st.error('Acceso reservado a Coordinación.'); return
+    st.title('Control de ausencias')
+    st.caption('Registro administrativo de coordinación. Los permisos y su duración deben validarse conforme al convenio y RR. HH. No introducir diagnósticos.')
+    with st.expander('＋ Registrar ausencia y solicitar justificante',expanded=False):
+        with st.form('control_ausencias_alta'):
+            t=st.selectbox('Técnico',sorted(TECNICOS))
+            motivo=st.selectbox('Motivo general',list(TIPOS_AUSENCIA_CONTROL),format_func=lambda x:TIPOS_AUSENCIA_CONTROL[x])
+            c1,c2=st.columns(2)
+            ini=c1.date_input('Desde',date.today()); fin=c2.date_input('Hasta',date.today())
+            requiere=st.checkbox('Solicitar justificante al técnico',value=True)
+            notas=st.text_area('Observaciones administrativas (sin datos médicos)')
+            registrar=st.form_submit_button('Registrar ausencia',type='primary')
+        if registrar:
+            if fin<ini: st.error('El fin no puede ser anterior al inicio.')
+            elif (fin-ini).days>90: st.error('Revisa el periodo: máximo 91 días por registro.')
+            elif any(x.get('tecnico')==t and not (fin.isoformat()<x.get('desde','') or ini.isoformat()>x.get('hasta','')) for x in AUSENCIAS_CONTROL):
+                st.error('Ya existe un registro de ausencia solapado para este técnico.')
+            else:
+                propuesta=copy.deepcopy(REGISTROS); conflicto=[]
+                for i in range((fin-ini).days+1):
+                    f=ini+timedelta(days=i)
+                    if obtener_horas_jornada_real(t,f.year,f.month,f.day)<=0: continue
+                    k=(f.year,t,str(f.month),str(f.day))
+                    if tipo_registro(propuesta.get(k,'')): conflicto.append(f.strftime('%d/%m/%Y'))
+                    else: propuesta[k]=motivo if motivo in LEYENDA else 'ESM' if motivo=='CM' else 'EF' if motivo=='PR' else 'ESM'
+                if conflicto: st.error('Días ya planificados: '+', '.join(conflicto)+'. No se ha modificado el cuadrante.')
+                else:
+                    nuevo={'id':_id_estable('ausencia',t,ini,fin,datetime.now().isoformat()),'tecnico':t,'ci':TECNICOS[t]['ci'],'tipo':motivo,'desde':ini.isoformat(),'hasta':fin.isoformat(),'requiere_justificante':requiere,'estado_justificante':'Pendiente' if requiere else 'No requerido','validacion':'Pendiente de revisión','observaciones':notas.strip(),'creada':datetime.now().isoformat(timespec='seconds'),'creada_por':st.session_state.usuario_actual}
+                    if guardar_cambios({RUTA_AUSENCIAS:AUSENCIAS_CONTROL+[nuevo],RUTA_BDD:serializar_registros(propuesta)},f'Ausencia registrada: {t} · {ini} a {fin}'):
+                        if requiere:
+                            dest=correo_tecnico(t)
+                            if dest: enviar_email('Justificante pendiente · Gestión Técnicos CI',f'Hola {t.split()[0]},\n\nCoordinación ha registrado una ausencia del {ini:%d/%m/%Y} al {fin:%d/%m/%Y}. Accede a Mis justificantes para adjuntar la documentación solicitada.\n\nGestión Técnicos CI',dest)
+                        st.rerun()
+    pendientes=sum(x.get('estado_justificante') in ('Pendiente','Enviado','Requiere subsanación') for x in AUSENCIAS_CONTROL)
+    c1,c2=st.columns(2); c1.metric('Ausencias registradas',len(AUSENCIAS_CONTROL)); c2.metric('Justificantes pendientes de gestión',pendientes)
+    for x in reversed(AUSENCIAS_CONTROL):
+        if x.get('tecnico') not in TECNICOS: continue
+        with st.expander(f"{x.get('tecnico')} · {x.get('desde')} a {x.get('hasta')} · {TIPOS_AUSENCIA_CONTROL.get(x.get('tipo'),x.get('tipo'))} · {x.get('estado_justificante')}"):
+            st.caption('CI: '+str(x.get('ci',''))+' · Registrada por: '+str(x.get('creada_por','')))
+            st.write('Documento: '+str(x.get('nombre_archivo','No adjuntado'))+' · Envío: '+str(x.get('fecha_envio','—')))
+            estados=['Pendiente','Enviado','Recibido','Validado','Requiere subsanación','No requerido']
+            estado=st.selectbox('Estado del justificante',estados,index=estados.index(x.get('estado_justificante')) if x.get('estado_justificante') in estados else 0,key='estadoaus_'+x['id'])
+            validacion=st.selectbox('Validación administrativa',['Pendiente de revisión','Validada','En revisión con RR. HH.'],index=['Pendiente de revisión','Validada','En revisión con RR. HH.'].index(x.get('validacion')) if x.get('validacion') in ['Pendiente de revisión','Validada','En revisión con RR. HH.'] else 0,key='valaus_'+x['id'])
+            if st.button('Guardar revisión',key='guardar_aus_'+x['id']):
+                nuevos=copy.deepcopy(AUSENCIAS_CONTROL)
+                for a in nuevos:
+                    if a.get('id')==x['id']: a.update(estado_justificante=estado,validacion=validacion,revisada_por=st.session_state.usuario_actual,revisada=datetime.now().isoformat(timespec='seconds'))
+                if guardar_cambios({RUTA_AUSENCIAS:nuevos},f'Revisión de justificante: {x.get("tecnico")}'): st.rerun()
+    st.caption('Los adjuntos no se almacenan en GitHub. Se conservan exclusivamente en el buzón autorizado que recibe el correo.')
+
+def render_mis_justificantes():
+    if not ES_TECNICO: st.error('Acceso reservado al técnico.'); return
+    t=tecnico_sesion()
+    st.title('Mis justificantes')
+    st.caption('Adjunta únicamente documentos solicitados por Coordinación. Se envían por correo y no se guardan en GitHub.')
+    propias=[x for x in reversed(AUSENCIAS_CONTROL) if x.get('tecnico')==t and x.get('requiere_justificante')]
+    if not propias: st.info('No tienes justificantes solicitados.')
+    for x in propias:
+        with st.expander(f"Ausencia {x.get('desde')} a {x.get('hasta')} · {x.get('estado_justificante')}",expanded=x.get('estado_justificante') in ('Pendiente','Requiere subsanación')):
+            st.write('Estado: '+str(x.get('estado_justificante')))
+            if x.get('estado_justificante') in ('Validado','No requerido'): continue
+            fichero=st.file_uploader('Seleccionar justificante (PDF, JPG o PNG; máximo 5 MB)',type=['pdf','jpg','jpeg','png'],key='adj_'+x['id'])
+            confirmar=st.checkbox('Confirmo que el documento corresponde a esta ausencia y autorizo su envío al buzón de coordinación.',key='confadj_'+x['id'])
+            if st.button('Enviar justificante por email',key='sendadj_'+x['id'],disabled=not fichero or not confirmar,type='primary'):
+                datos=fichero.getvalue()
+                if len(datos)>5*1024*1024: st.error('El archivo supera 5 MB.'); continue
+                import re
+                nombre=re.sub(r'[^a-zA-Z0-9._-]','_',fichero.name)[:100]
+                if not nombre.lower().endswith(('.pdf','.jpg','.jpeg','.png')): st.error('Extensión no permitida.'); continue
+                if not (datos.startswith(b'%PDF-') or datos.startswith(b'\xff\xd8\xff') or datos.startswith(b'\x89PNG\r\n\x1a\n')):
+                    st.error('El contenido no coincide con un PDF o imagen válida.'); continue
+                if not str(secreto('GMAIL_DESTINATARIO','')).strip(): st.error('No hay correo de coordinación configurado.'); continue
+                ok,msg=enviar_justificante_email(f'Justificante · {t} · {x.get("desde")} a {x.get("hasta")}',f'Técnico: {t}\nCI: {x.get("ci")}\nAusencia: {x.get("desde")} a {x.get("hasta")}\nID: {x.get("id")}\n\nDocumento enviado para revisión por Coordinación.',datos,nombre)
+                if not ok: st.error(msg); continue
+                nuevos=copy.deepcopy(AUSENCIAS_CONTROL)
+                for a in nuevos:
+                    if a.get('id')==x['id']: a.update(estado_justificante='Enviado',fecha_envio=datetime.now().isoformat(timespec='seconds'),nombre_archivo=nombre)
+                if guardar_portal({RUTA_AUSENCIAS:nuevos},f'Justificante enviado por correo: {t} · {x.get("id")}','Justificantes'): st.success('Documento enviado y estado registrado.'); st.rerun()
+                else: st.warning('El correo se ha enviado, pero no se pudo actualizar el estado. Contacta con Coordinación antes de reenviarlo.')
 
 def render_solicitudes():
     st.markdown('<div class="ops-hero"><div class="k">Workflow interno</div><div class="t">Buzón de solicitudes</div><div class="n">Vacaciones, vacaciones del año anterior, HLD y consumo de HE con aprobación, trazabilidad y actualización automática del cuadrante.</div></div>',unsafe_allow_html=True)
@@ -4068,7 +4213,7 @@ def render_config():
         return
 
     if opcion=='Copias de seguridad':
-        datos = {RUTA_BDD:serializar_registros(REGISTROS),RUTA_HE:REGISTROS_HE,RUTA_PRL:REGISTROS_PRL,RUTA_TECNICOS:TECNICOS,RUTA_FESTIVOS:FESTIVOS_POR_ANIO,RUTA_FESTIVOS_META:FESTIVOS_META,RUTA_CONFIG_ANUAL:CONFIG_ANUAL_POR_ANIO,RUTA_HORARIOS_CI:HORARIOS_CI_ANUAL,RUTA_HLD_ANUAL:HLD_ANUAL_POR_ANIO,RUTA_GUARDIAS:REGISTROS_GUARDIAS,RUTA_ACTIVACIONES:ACTIVACIONES_GUARDIA,RUTA_PERFILES:PERFILES_TECNICOS,RUTA_VEHICULOS:VEHICULOS,RUTA_CONFIG_NOTIFICACIONES:CONFIG_NOTIFICACIONES,RUTA_SEGUIMIENTO_CI:SEGUIMIENTO_CI,RUTA_TICKETS_CI:TICKETS_CI,RUTA_SOLICITUDES:SOLICITUDES,RUTA_AVISOS_COORD:AVISOS_COORD,RUTA_NOTIFICACIONES_LEIDAS:NOTIFICACIONES_LEIDAS,'auditoria_repsol.json':AUDITORIA}
+        datos = {RUTA_BDD:serializar_registros(REGISTROS),RUTA_HE:REGISTROS_HE,RUTA_PRL:REGISTROS_PRL,RUTA_TECNICOS:TECNICOS,RUTA_FESTIVOS:FESTIVOS_POR_ANIO,RUTA_FESTIVOS_META:FESTIVOS_META,RUTA_CONFIG_ANUAL:CONFIG_ANUAL_POR_ANIO,RUTA_HORARIOS_CI:HORARIOS_CI_ANUAL,RUTA_HLD_ANUAL:HLD_ANUAL_POR_ANIO,RUTA_GUARDIAS:REGISTROS_GUARDIAS,RUTA_ACTIVACIONES:ACTIVACIONES_GUARDIA,RUTA_PERFILES:PERFILES_TECNICOS,RUTA_VEHICULOS:VEHICULOS,RUTA_CONFIG_NOTIFICACIONES:CONFIG_NOTIFICACIONES,RUTA_SEGUIMIENTO_CI:SEGUIMIENTO_CI,RUTA_TICKETS_CI:TICKETS_CI,RUTA_SOLICITUDES:SOLICITUDES,RUTA_AUSENCIAS:AUSENCIAS_CONTROL,RUTA_AVISOS_COORD:AVISOS_COORD,RUTA_NOTIFICACIONES_LEIDAS:NOTIFICACIONES_LEIDAS,'auditoria_repsol.json':AUDITORIA}
         buf = io.BytesIO()
         with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
             for n,v in datos.items(): z.writestr(n,json_text(v))
@@ -4263,7 +4408,7 @@ h1,h2,h3{color:#0f172a!important;letter-spacing:-.035em!important}
 @media(max-width:850px){.block-container{padding:1rem .7rem!important}.eh-page-head{display:block}.eh-page-pill{display:inline-block;margin-top:14px}.eh-heading{font-size:26px}.eh-searchline{display:block}.eh-searchline span{display:block;margin-top:5px}.eh-kpi{min-height:0}}
 </style>""",unsafe_allow_html=True)
 
-{'Inicio':render_inicio,'Notificaciones':render_notificaciones,'Solicitudes':render_solicitudes,'Avisos':render_avisos,'Cuadrante':render_cuadrante,'Técnicos':render_tecnicos,
+{'Inicio':render_inicio,'Notificaciones':render_notificaciones,'Mis justificantes':render_mis_justificantes,'Control de ausencias':render_control_ausencias,'Solicitudes':render_solicitudes,'Avisos':render_avisos,'Cuadrante':render_cuadrante,'Técnicos':render_tecnicos,
  'Guardias':render_guardias,'Horas extra':render_he,'Seguimiento CI':render_seguimiento_ci,'Informes':render_informes,'Versiones':render_versiones,'Configuración':render_config}[pagina]()
 st.divider()
 st.caption('Gestión Técnicos CI · REPSOL · Indra Group / RPECII')
