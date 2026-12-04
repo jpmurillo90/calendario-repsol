@@ -2436,6 +2436,120 @@ def informe_mensual_html(equipo, mes, anio):
             '<h2>6. Festivos del mes</h2>'+tabla_html(festivos,'No hay festivos configurados para el mes y los centros seleccionados.')+
             '<footer>Uso interno · Gestión de Técnicos CI · Juan Pedro Murillo Huete. No incluye DNI, NIP ni observaciones de reconocimientos.</footer></main></body></html>')
 
+# v19.5 · Planificación anual y trazabilidad de vacaciones (solo lectura).
+def resumen_vacaciones_ejercicio(tecnico, ejercicio):
+    """Distingue disfrute efectivo, reservas futuras y saldo sin asignar.
+
+    Los VPA del ejercicio siguiente se atribuyen al ejercicio de origen.
+    No presupone que una marca VPA del propio ejercicio sea vacación ordinaria.
+    """
+    cupo = int(TECNICOS[tecnico].get('vac_totales', 0) or 0)
+    hoy = date.today()
+    fechas_v = sorted(date(a, int(m), int(d)) for (a, t, m, d), v in REGISTROS.items()
+                     if a == ejercicio and t == tecnico and tipo_registro(v) == 'V')
+    fechas_traspaso = sorted(date(a, int(m), int(d)) for (a, t, m, d), v in REGISTROS.items()
+                            if a == ejercicio + 1 and t == tecnico and tipo_registro(v) == 'VPA')
+    disfrutadas = sum(f <= hoy for f in fechas_v + fechas_traspaso)
+    programadas = sum(f > hoy for f in fechas_v + fechas_traspaso)
+    pendientes = cupo - len(fechas_v) - len(fechas_traspaso)
+    return {'ejercicio': ejercicio, 'cupo': cupo, 'disfrutadas': disfrutadas,
+            'programadas': programadas, 'en_ejercicio': len(fechas_v),
+            'traspasadas': len(fechas_traspaso), 'pendientes': pendientes,
+            'fechas_v': fechas_v, 'fechas_traspaso': fechas_traspaso}
+
+
+def exportar_cuadrante_excel(equipo, anio, mes=None):
+    """Exportación de planificación sin modificar los datos."""
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = 'Cuadrante' if mes else 'Resumen anual'
+    hoja.append(['Técnico', 'CI', 'Fecha', 'Día', 'Tipo', 'Descripción', 'HE (h)', 'HLD (h)']) if mes else hoja.append(
+        ['Técnico', 'CI', 'Mes', 'Vacaciones', 'VPA', 'HLD (días)', 'HE (días)', 'Otras ausencias'])
+    meses = [mes] if mes else list(range(1, 13))
+    for t in equipo:
+        for m in meses:
+            conteos = {'V': 0, 'VPA': 0, 'HLD': 0, 'HE': 0, 'OTRAS': 0}
+            for d in range(1, calendar.monthrange(anio, m)[1] + 1):
+                fecha = date(anio, m, d)
+                valor = valor_registro(t, fecha)
+                tipo = tipo_registro(valor)
+                if tipo == 'V': conteos['V'] += 1
+                elif tipo == 'VPA': conteos['VPA'] += 1
+                elif tipo in ('HLD', 'HE', 'HE+HLD'):
+                    if tipo in ('HLD', 'HE+HLD'): conteos['HLD'] += 1
+                    if tipo in ('HE', 'HE+HLD'): conteos['HE'] += 1
+                elif tipo and tipo not in ('FEST', 'SAB', 'DOM'): conteos['OTRAS'] += 1
+                if mes:
+                    gasto = consumo(t, fecha, valor)
+                    hoja.append([t, TECNICOS[t]['ci'], fecha.isoformat(),
+                                 ['L', 'M', 'X', 'J', 'V', 'S', 'D'][fecha.weekday()],
+                                 tipo or '', LEYENDA.get(tipo, ('', ''))[0],
+                                 gasto['HE'], gasto['HLD']])
+            if not mes:
+                hoja.append([t, TECNICOS[t]['ci'], MESES[m], conteos['V'], conteos['VPA'],
+                             conteos['HLD'], conteos['HE'], conteos['OTRAS']])
+    hoja.freeze_panes = 'C2'
+    hoja.auto_filter.ref = hoja.dimensions
+    for celda in hoja[1]:
+        celda.font = Font(bold=True, color='FFFFFF')
+        celda.fill = __import__('openpyxl').styles.PatternFill('solid', fgColor='173B57')
+    for columna in hoja.columns:
+        letra = columna[0].column_letter
+        hoja.column_dimensions[letra].width = min(38, max(13, max(len(str(c.value or '')) for c in columna) + 2))
+    salida = io.BytesIO()
+    libro.save(salida)
+    return salida.getvalue()
+
+
+def render_vacaciones_ejercicio(tecnico, ejercicio, prefijo):
+    r = resumen_vacaciones_ejercicio(tecnico, ejercicio)
+    st.markdown(f'#### Vacaciones del ejercicio {ejercicio}')
+    st.caption('Se distinguen días ya disfrutados, fechas futuras reservadas y días todavía sin asignar.')
+    for col, (titulo, valor) in zip(st.columns(4), [
+        ('Derecho anual', r['cupo']), ('Disfrutadas', r['disfrutadas']),
+        ('Programadas', r['programadas']), ('Sin asignar', r['pendientes'])]):
+        col.metric(titulo, f'{valor} días')
+    st.info(f"De {ejercicio}: {r['en_ejercicio']} día(s) de vacaciones ordinarias marcados en {ejercicio}; "
+            f"{r['traspasadas']} día(s) VPA marcados en {ejercicio + 1} con cargo a {ejercicio}.")
+    if r['pendientes'] < 0:
+        st.error('Hay más días asignados que el derecho anual. Revisa las marcas V y VPA.')
+    filas = [{'Fecha': f.strftime('%d/%m/%Y'), 'Ejercicio de origen': ejercicio,
+              'Tipo': 'Vacaciones' if f.year == ejercicio else 'VPA · año siguiente',
+              'Situación': 'Disfrutadas' if f <= date.today() else 'Programadas'}
+             for f in sorted(r['fechas_v'] + r['fechas_traspaso'])]
+    if filas:
+        st.dataframe(pd.DataFrame(filas), hide_index=True, use_container_width=True)
+    else:
+        st.caption('No hay vacaciones registradas con cargo a este ejercicio.')
+    st.caption('Las marcas VPA de este ejercicio procedentes del año anterior no se descuentan del derecho anual actual. '
+               'Este resumen refleja las marcas del cuadrante, no solicitudes todavía pendientes.')
+
+
+def render_resumen_anual_cuadrante(equipo, anio):
+    st.markdown('### Planificación anual')
+    st.caption('Cada celda resume las marcas del mes. V: vacaciones · VPA: año anterior · '
+               'HLD/HE: días con horas registradas · Otras: ausencias y permisos.')
+    filas = []
+    for t in equipo:
+        fila = {'Técnico': t, 'CI': TECNICOS[t]['ci']}
+        for mes in range(1, 13):
+            cuenta = {'V': 0, 'VPA': 0, 'HLD': 0, 'HE': 0, 'Otras': 0}
+            for dia in range(1, calendar.monthrange(anio, mes)[1] + 1):
+                tipo = tipo_registro(valor_registro(t, date(anio, mes, dia)))
+                if tipo in ('V', 'VPA'): cuenta[tipo] += 1
+                elif tipo in ('HLD', 'HE', 'HE+HLD'):
+                    if 'HLD' in tipo: cuenta['HLD'] += 1
+                    if 'HE' in tipo: cuenta['HE'] += 1
+                elif tipo and tipo not in ('FEST', 'SAB', 'DOM'): cuenta['Otras'] += 1
+            fila[MESES[mes]] = ' · '.join(f'{k}:{v}' for k, v in cuenta.items() if v) or '—'
+        filas.append(fila)
+    st.dataframe(pd.DataFrame(filas), hide_index=True, use_container_width=True, height=min(540, 90 + 38 * len(filas)))
+    st.download_button('⬇ Descargar resumen anual · Excel', exportar_cuadrante_excel(equipo, anio),
+                       file_name=f'cuadrante_anual_{anio}.xlsx',
+                       mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                       key=f'cuad_anual_excel_{anio}')
+
+
 def render_cuadrante():
     cols = st.columns([1,1,2])
     mes = cols[0].selectbox('Mes',list(MESES),index=date.today().month-1,format_func=MESES.get)
@@ -2459,8 +2573,17 @@ def render_cuadrante():
         if st.button('＋ Registrar novedad', type='primary', key='v175_registrar_novedad'):
             _v175_ausencia_modal()
 
+    st.markdown('### Cuadrante mensual')
+    st.caption(f'{MESES[mes]} {dd_anio} · {len(equipo)} técnico(s) · Vista de planificación')
     contenido = cuadrante_html(equipo,mes,dd_anio)
     st.markdown(contenido,unsafe_allow_html=True)
+    st.download_button('⬇ Descargar cuadrante mensual · Excel',
+                       exportar_cuadrante_excel(equipo, dd_anio, mes),
+                       file_name=f'cuadrante_{dd_anio}_{mes:02d}.xlsx',
+                       mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                       key=f'cuad_mes_excel_{dd_anio}_{mes}')
+    with st.expander('📅 Vista anual y exportación Excel', expanded=False):
+        render_resumen_anual_cuadrante(equipo, dd_anio)
     with st.expander('Leyenda de estados'):
         st.markdown(''.join(f'<span class="tag" style="background:{color}">{escape(k)} · {escape(desc)}</span>' for k,(desc,color) in LEYENDA.items()),unsafe_allow_html=True)
     export_simple = ('<!doctype html><html lang="es"><head><meta charset="utf-8">'
@@ -2507,6 +2630,11 @@ def render_tecnicos():
             reservados = vacaciones_anio_asignadas_al_siguiente(t, dd_anio)
             if reservados:
                 col.caption(f'Incluye {reservados} día(s) ya asignado(s) como VPA en {dd_anio + 1}.')
+    with st.expander('🏖️ Control de vacaciones por ejercicio · disfrutadas y programadas', expanded=True):
+        render_vacaciones_ejercicio(t, dd_anio, f'ficha_{t}')
+        if dd_anio > min(ANOS_DISPONIBLES):
+            with st.expander(f'Consultar origen de VPA {dd_anio} ({dd_anio - 1})'):
+                render_vacaciones_ejercicio(t, dd_anio - 1, f'ficha_prev_{t}')
     st.markdown('<div class="ci-section-label">Información operativa</div>',unsafe_allow_html=True)
     c1,c2,c3=st.columns(3)
     cards=[('Contacto',[('Correo Minsait',perfil.get('correo','')),('Teléfono',perfil.get('telefono','')),('Telf. fijo',perfil.get('telf_fijo',''))]),('Acceso REPSOL',[('Código empleado Indra',perfil.get('codigo_indra') or CODIGOS_INDRA_DEFAULT.get(t,'')),('Usuario',perfil.get('usuario_repsol','')),('Mail',perfil.get('mail_repsol','')),('CI',centro_t)]),('Comunicaciones ATEX',[('ATEX',perfil.get('atex','')),('PLK SIM ATEX',perfil.get('plk_sim_atex','')),('Vehículo',matricula or 'Sin asignar')])]
