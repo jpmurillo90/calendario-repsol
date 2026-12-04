@@ -1089,76 +1089,6 @@ st.markdown("""<style>
 @media(max-width:700px){.ci-v171-hero{padding:23px 19px;border-radius:17px}.ci-v171-kpi{min-height:122px;padding:14px}.ci-v171-kpi .num{font-size:30px}}
 </style>""",unsafe_allow_html=True)
 
-# v19.6 · Sistema visual unificado: un único conjunto de tokens y componentes
-# Se aplica al área autenticada, después de los estilos históricos, para evitar
-# diferencias entre pantallas sin modificar la lógica de negocio.
-st.markdown("""<style>
-:root{
- --ui-navy:#133448;--ui-primary:#11687b;--ui-primary-hover:#0b5365;
- --ui-ink:#193548;--ui-muted:#60788a;--ui-border:#dce7ec;
- --ui-surface:#fff;--ui-soft:#f5f8fa;--ui-radius:14px;
- --ui-shadow:0 3px 14px rgba(19,52,72,.045);
- --ci-primary:var(--ui-primary);--ci-primary-dark:var(--ui-navy);
- --ci-card:var(--ui-surface);--ci-border:var(--ui-border);
- --ci-text:var(--ui-ink);--ci-muted:var(--ui-muted);--ci-radius:var(--ui-radius);
-}
-.stApp{background:#f4f7f9!important;color:var(--ui-ink)!important}
-.block-container{max-width:1480px!important;padding-top:1.55rem!important;padding-bottom:3rem!important}
-.block-container h1{font-size:clamp(1.55rem,2.4vw,2rem)!important;font-weight:800!important;color:var(--ui-navy)!important;margin:0 0 .3rem!important}
-.block-container h2{font-size:1.28rem!important;font-weight:780!important;color:var(--ui-navy)!important;margin:1.4rem 0 .65rem!important}
-.block-container h3{font-size:1.06rem!important;font-weight:750!important;color:var(--ui-navy)!important;margin:1.15rem 0 .55rem!important}
-.block-container [data-testid="stMarkdownContainer"] p{line-height:1.55}
-.ci-page-intro{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;margin:0 0 10px!important;padding:0!important}
-.ci-page-intro .eyebrow{color:var(--ui-primary)!important;font-weight:800!important}
-.ci-page-intro .context{color:var(--ui-muted)!important}
-.ci-statusbar{display:flex!important;align-items:center!important;flex-wrap:wrap!important;gap:8px!important;background:var(--ui-surface)!important;border:1px solid var(--ui-border)!important;border-radius:var(--ui-radius)!important;padding:9px 13px!important;margin:0 0 20px!important;box-shadow:none!important}
-.ci-statusitem{font-size:11px!important;color:var(--ui-muted)!important}
-.ci-section-label,.section-eyebrow{font-size:11px!important;font-weight:800!important;letter-spacing:.085em!important;color:var(--ui-primary)!important;margin:20px 0 9px!important}
-/* Cabeceras de módulos: mismo formato para todos, sin banners dispares */
-.ops-hero,.ci-v171-hero,.tech-hero{background:var(--ui-surface)!important;color:var(--ui-ink)!important;border:1px solid var(--ui-border)!important;border-left:4px solid var(--ui-primary)!important;border-radius:var(--ui-radius)!important;box-shadow:var(--ui-shadow)!important;padding:20px 23px!important;margin:8px 0 19px!important;min-height:0!important}
-.ops-hero:after,.ci-v171-hero:after{display:none!important}
-.ops-hero .k,.ci-v171-hero .eyebrow{color:var(--ui-primary)!important;opacity:1!important;font-size:11px!important;font-weight:800!important}
-.ops-hero .t,.ci-v171-hero .heading,.tech-hero .name{color:var(--ui-navy)!important;font-size:clamp(19px,2vw,25px)!important;font-weight:800!important;line-height:1.25!important}
-.ops-hero .n,.ci-v171-hero .description,.tech-hero .sub{color:var(--ui-muted)!important;opacity:1!important;font-size:13px!important;line-height:1.55!important}
-.ci-v171-hero .chip{background:#eaf3f6!important;border:1px solid var(--ui-border)!important;color:var(--ui-primary)!important}
-/* Paneles y tarjetas existentes: bordes, radios y elevación consistentes */
-.ci-card,.ci-panel,.ops-card,.seg-card,.seg-kpi,.seg-analysis,.global-ci,.version-card,.ci-v171-kpi,[data-testid="stMetric"],[data-testid="stForm"],[data-testid="stExpander"]{background:var(--ui-surface)!important;border:1px solid var(--ui-border)!important;border-radius:var(--ui-radius)!important;box-shadow:var(--ui-shadow)!important}
-.ci-card,.ci-panel,.ops-card,.seg-card,.seg-analysis,.global-ci,.version-card{padding:18px!important}
-.seg-kpi,[data-testid="stMetric"],.ci-v171-kpi{padding:16px 18px!important;min-height:108px!important}
-.seg-kpi .value,.ci-v171-kpi .num,[data-testid="stMetricValue"]{color:var(--ui-navy)!important;font-weight:800!important;letter-spacing:-.03em!important}
-.seg-kpi .label,.seg-kpi .sub,.ci-v171-kpi .top,.ci-v171-kpi .foot,[data-testid="stMetricLabel"]{color:var(--ui-muted)!important}
-/* Formularios y filtros */
-[data-testid="stForm"]{padding:18px!important}
-[data-testid="stWidgetLabel"] p{font-size:12px!important;font-weight:700!important;color:var(--ui-ink)!important}
-[data-baseweb="select"]>div,[data-baseweb="input"]>div,[data-testid="stDateInput"]>div>div,textarea{border-radius:10px!important;border-color:var(--ui-border)!important;background:#fff!important}
-.stButton>button,.stDownloadButton>button,[data-testid="stFormSubmitButton"]>button{border-radius:10px!important;min-height:40px!important;font-weight:700!important;box-shadow:none!important;transition:background .15s,border-color .15s!important}
-button[kind="primary"],button[data-testid="stBaseButton-primary"]{background:var(--ui-primary)!important;border-color:var(--ui-primary)!important;color:#fff!important}
-button[kind="primary"]:hover,button[data-testid="stBaseButton-primary"]:hover{background:var(--ui-primary-hover)!important;border-color:var(--ui-primary-hover)!important}
-/* Pestañas, desplegables y tablas */
-[data-testid="stTabs"] [data-baseweb="tab-list"]{display:flex!important;gap:4px!important;overflow-x:auto!important;flex-wrap:nowrap!important;background:#edf3f6!important;border:1px solid var(--ui-border)!important;border-radius:11px!important;padding:5px!important}
-[data-testid="stTabs"] [data-baseweb="tab"]{height:40px!important;flex-shrink:0!important;border-radius:8px!important;padding:0 13px!important;color:var(--ui-muted)!important;font-weight:700!important}
-[data-testid="stTabs"] [aria-selected="true"]{background:#fff!important;color:var(--ui-primary)!important;box-shadow:0 1px 5px #16394b18!important}
-[data-testid="stExpander"]{overflow:hidden!important;margin:8px 0!important}
-[data-testid="stExpander"] summary{padding:12px 15px!important;color:var(--ui-navy)!important;font-weight:750!important}
-[data-testid="stDataFrame"],div[data-testid="stTable"]{border:1px solid var(--ui-border)!important;border-radius:12px!important;overflow:hidden!important;background:#fff!important}
-[data-testid="stAlert"]{border-radius:11px!important}
-[data-testid="stDialog"] div[role="dialog"]{border-radius:var(--ui-radius)!important;border:1px solid var(--ui-border)!important}
-/* Navegación consistente y sin etiquetas de versión antiguas */
-[data-testid="stSidebar"]{background:var(--ui-navy)!important}
-[data-testid="stSidebar"] .stButton>button{min-height:41px!important;text-align:left!important;border-radius:10px!important}
-[data-testid="stSidebar"] .ci-section-label{color:#a7c8d3!important;margin:17px 0 7px!important}
-@media(max-width:768px){
- .block-container{padding:1rem .85rem 2rem!important}
- .ci-page-intro{align-items:flex-start!important;flex-wrap:wrap!important}
- .ci-statusbar{gap:4px!important;padding:8px!important}
- .ops-hero,.ci-v171-hero,.tech-hero{padding:15px 16px!important;margin:7px 0 14px!important}
- .ci-card,.ci-panel,.ops-card,.seg-card,.seg-analysis,.global-ci,.version-card{padding:13px!important}
- [data-testid="stForm"]{padding:12px!important}
- [data-testid="stTabs"] [data-baseweb="tab"]{padding:0 10px!important}
-}
-@media(prefers-reduced-motion:reduce){.stButton>button,.stDownloadButton>button{transition:none!important}}
-</style>""",unsafe_allow_html=True)
-
 # v17.2 · Navegación agrupada por funciones y persistente por sesión.
 ES_TECNICO = st.session_state.rol_actual == 'Tecnico'
 GRUPOS_MENU = (
@@ -1174,7 +1104,7 @@ GRUPOS_MENU = (
 permitidas = {dest for _, items in GRUPOS_MENU for _, dest in items}
 if st.session_state.get('v172_pagina') not in permitidas:
     st.session_state['v172_pagina'] = 'Inicio'
-st.sidebar.markdown('<div class="ci-section-label">NAVEGACIÓN</div>', unsafe_allow_html=True)
+st.sidebar.markdown('<div class="ci-section-label">NAVEGACIÓN · v17.2</div>', unsafe_allow_html=True)
 for titulo_grupo, entradas in GRUPOS_MENU:
     st.sidebar.markdown(f'<div class="ci-section-label" style="margin-top:16px">{titulo_grupo}</div>', unsafe_allow_html=True)
     for etiqueta, destino in entradas:
