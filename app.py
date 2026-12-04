@@ -1672,10 +1672,40 @@ def render_control_ausencias():
                             dest=correo_tecnico(t)
                             if dest: enviar_email('Justificante pendiente · Gestión Técnicos CI',f'Hola {t.split()[0]},\n\nCoordinación ha registrado una ausencia del {ini:%d/%m/%Y} al {fin:%d/%m/%Y}. Accede a Mis justificantes para adjuntar la documentación solicitada.\n\nGestión Técnicos CI',dest)
                         st.rerun()
-    pendientes=sum(x.get('estado_justificante') in ('Pendiente','Enviado','Requiere subsanación') for x in AUSENCIAS_CONTROL)
-    c1,c2=st.columns(2); c1.metric('Ausencias registradas',len(AUSENCIAS_CONTROL)); c2.metric('Justificantes pendientes de gestión',pendientes)
-    for x in reversed(AUSENCIAS_CONTROL):
-        if x.get('tecnico') not in TECNICOS: continue
+    hoy=date.today().isoformat()
+    activos=sum(str(a.get('desde',''))<=hoy<=str(a.get('hasta','')) for a in AUSENCIAS_CONTROL)
+    por_justificar=sum(a.get('requiere_justificante') and a.get('estado_justificante') in ('Pendiente','Requiere subsanación') for a in AUSENCIAS_CONTROL)
+    por_validar=sum(a.get('validacion')!='Validada' for a in AUSENCIAS_CONTROL)
+    m1,m2,m3,m4=st.columns(4)
+    m1.metric('Total de ausencias',len(AUSENCIAS_CONTROL))
+    m2.metric('Activas hoy',activos)
+    m3.metric('Justificantes pendientes',por_justificar)
+    m4.metric('Pendientes de validar',por_validar)
+    st.markdown('### Consultar y gestionar ausencias')
+    fa,fb,fc=st.columns(3)
+    ci_f=fa.selectbox('Complejo industrial',['Todos']+sorted({d.get('ci','') for d in TECNICOS.values()}),key='aus_f_ci')
+    tec_f=fb.selectbox('Técnico',['Todos']+sorted(TECNICOS),key='aus_f_tec')
+    tipo_f=fc.selectbox('Motivo',['Todos']+list(TIPOS_AUSENCIA_CONTROL),format_func=lambda v:TIPOS_AUSENCIA_CONTROL.get(v,v),key='aus_f_tipo')
+    fd,fe,ff=st.columns(3)
+    est_f=fd.selectbox('Estado justificante',['Todos','Pendiente','Enviado','Recibido','Validado','Requiere subsanación','No requerido'],key='aus_f_est')
+    val_f=fe.selectbox('Validación',['Todas','Pendiente de revisión','Validada','En revisión con RR. HH.'],key='aus_f_val')
+    texto_f=ff.text_input('Buscar por técnico o fechas',key='aus_f_buscar').strip().casefold()
+    filtradas=[a for a in AUSENCIAS_CONTROL if a.get('tecnico') in TECNICOS
+        and (ci_f=='Todos' or a.get('ci')==ci_f)
+        and (tec_f=='Todos' or a.get('tecnico')==tec_f)
+        and (tipo_f=='Todos' or a.get('tipo')==tipo_f)
+        and (est_f=='Todos' or a.get('estado_justificante')==est_f)
+        and (val_f=='Todas' or a.get('validacion')==val_f)
+        and (not texto_f or texto_f in (' '.join(str(a.get(k,'')) for k in ('tecnico','desde','hasta'))).casefold())]
+    st.caption(f'{len(filtradas)} registro(s) de {len(AUSENCIAS_CONTROL)}')
+    if filtradas:
+        tabla([{'Técnico':a.get('tecnico'),'CI':a.get('ci'),'Motivo':TIPOS_AUSENCIA_CONTROL.get(a.get('tipo'),a.get('tipo')),
+                'Desde':a.get('desde'),'Hasta':a.get('hasta'),'Justificante':a.get('estado_justificante'),
+                'Validación':a.get('validacion')} for a in sorted(filtradas,key=lambda z:z.get('desde',''),reverse=True)])
+    else:
+        st.info('No hay ausencias con estos filtros.')
+    st.markdown('### Detalle, modificación y validación')
+    for x in sorted(filtradas,key=lambda z:z.get('desde',''),reverse=True):
         xid=x['id']
         with st.expander(f"{x.get('tecnico')} · {x.get('desde')} a {x.get('hasta')} · {TIPOS_AUSENCIA_CONTROL.get(x.get('tipo'),x.get('tipo'))} · {x.get('estado_justificante')}"):
             st.caption('CI: '+str(x.get('ci',''))+' · Registrada por: '+str(x.get('creada_por','')))
@@ -1852,59 +1882,100 @@ def render_solicitudes():
             if st.session_state.pop('v173_cancelar_aprobada_open',False):
                 dialogo_cancelacion_aprobada(t, propias)
         return
+    # Bandeja profesional de coordinación: sin alertas por ausencias de compañeros del mismo CI.
+    st.markdown('### Bandeja de coordinación')
+    ests=['Pendientes','Aprobadas','Rechazadas','Canceladas','Todas']
+    estado_vista=st.radio('Estado',ests,horizontal=True,key='sol_coord_estado',label_visibility='collapsed')
     pendientes=[x for x in SOLICITUDES if x.get('estado')=='Pendiente']
-    st.markdown(f'<div class="ci-panel"><div class="ci-panel-title">Pendientes de revisión <span class="ci-badge {"warn" if pendientes else "ok"}">{len(pendientes)}</span></div></div>',unsafe_allow_html=True)
-    for sol in reversed(pendientes):
+    c1,c2,c3,c4=st.columns(4)
+    c1.metric('Pendientes',len(pendientes))
+    c2.metric('Aprobadas',sum(x.get('estado')=='Aprobada' for x in SOLICITUDES))
+    c3.metric('Rechazadas',sum(x.get('estado')=='Rechazada' for x in SOLICITUDES))
+    c4.metric('Total',len(SOLICITUDES))
+    f1,f2,f3=st.columns(3)
+    ci_f=f1.selectbox('Filtrar CI',['Todos']+sorted({x.get('ci','') for x in SOLICITUDES if x.get('ci')}),key='sol_coord_ci')
+    tec_f=f2.selectbox('Filtrar técnico',['Todos']+sorted(TECNICOS),key='sol_coord_tec')
+    tipo_f=f3.selectbox('Filtrar tipo',['Todos']+sorted({x.get('tipo','') for x in SOLICITUDES if x.get('tipo')}),key='sol_coord_tipo')
+    f4,f5=st.columns(2)
+    desde_f=f4.date_input('Desde (fecha de inicio)',value=None,key='sol_coord_desde')
+    hasta_f=f5.date_input('Hasta (fecha de inicio)',value=None,key='sol_coord_hasta')
+    mapa_est={'Pendientes':'Pendiente','Aprobadas':'Aprobada','Rechazadas':'Rechazada','Canceladas':'Cancelada'}
+    visibles=[x for x in SOLICITUDES
+        if (estado_vista=='Todas' or x.get('estado')==mapa_est.get(estado_vista))
+        and (ci_f=='Todos' or x.get('ci')==ci_f)
+        and (tec_f=='Todos' or x.get('tecnico')==tec_f)
+        and (tipo_f=='Todos' or x.get('tipo')==tipo_f)
+        and (not desde_f or (_parse_fecha_iso(x.get('desde')) and _parse_fecha_iso(x.get('desde'))>=desde_f))
+        and (not hasta_f or (_parse_fecha_iso(x.get('desde')) and _parse_fecha_iso(x.get('desde'))<=hasta_f))]
+    st.caption(f'{len(visibles)} solicitudes encontradas')
+    if visibles:
+        tabla([{'Técnico':x.get('tecnico'),'CI':x.get('ci'),'Tipo':x.get('tipo'),
+                'Desde':x.get('desde'),'Hasta':x.get('hasta'),'Estado':_estado_solicitud_visual(x.get('estado')),
+                'Resuelta por':x.get('resuelta_por','—'),'Fecha resolución':x.get('resuelta','—')} for x in reversed(visibles)])
+    else:
+        st.info('No hay solicitudes para los filtros seleccionados.')
+    if estado_vista not in ('Pendientes','Todas'):
+        return
+    st.markdown('### Solicitudes pendientes de resolución')
+    for sol in reversed([x for x in visibles if x.get('estado')=='Pendiente']):
         es_cancel=bool(sol.get('solicitud_origen'))
-        ini_sol=_parse_fecha_iso(sol.get('desde')); fin_sol=_parse_fecha_iso(sol.get('hasta'))
-        conflictos_actuales=[] if es_cancel else _solapamientos_ci(sol.get('tecnico'),ini_sol,fin_sol)
-        distintivo='<span class="ci-badge warn">CANCELACIÓN</span>' if es_cancel else '<span class="ci-badge info">NUEVA SOLICITUD</span>'
-        if conflictos_actuales: distintivo += ' <span class="ci-badge warn">⚠️ SOLAPAMIENTO</span>'
-        st.markdown(f'<div class="ops-card"><div class="title">{escape(sol.get("tecnico",""))} · {escape(sol.get("ci",""))} {distintivo}</div><div style="font-size:15px;font-weight:800;color:#173542">{escape(sol.get("tipo",""))} · {escape(sol.get("desde",""))} → {escape(sol.get("hasta",""))}</div><div class="note">{escape(sol.get("comentario") or "Sin comentario")}</div></div>',unsafe_allow_html=True)
-        autoriza_solapamiento=True
-        if conflictos_actuales:
-            st.warning('⚠️ ATENCIÓN · Esta solicitud se solapa actualmente con planificación de otro técnico del mismo CI. Comprueba la cobertura antes de aprobar.')
-            tabla(_tabla_solapamientos(conflictos_actuales))
-            autoriza_solapamiento=st.checkbox('He revisado el solapamiento y autorizo la aprobación.',key='coord_solap_'+sol['id'])
-        c1,c2=st.columns(2)
-        if c1.button('✅ Aprobar',key='ap_'+sol['id'],use_container_width=True,disabled=bool(conflictos_actuales) and not autoriza_solapamiento):
-            nuevo=copy.deepcopy(SOLICITUDES)
-            if es_cancel:
-                propuesta,origen,msg=_cancelar_registros_solicitud(sol)
-                if propuesta is None: st.error(msg); continue
-                for x in nuevo:
-                    if x.get('id')==sol['id']: x.update({'estado':'Aprobada','resuelta':datetime.now().isoformat(timespec='seconds'),'resuelta_por':st.session_state.usuario_actual,'resolucion':msg})
-                    if x.get('id')==sol.get('solicitud_origen'): x.update({'estado':'Cancelada','cancelada':datetime.now().isoformat(timespec='seconds'),'cancelada_por':st.session_state.usuario_actual,'resolucion':'Cancelada a petición del técnico · '+msg})
-                cambios={RUTA_SOLICITUDES:nuevo,RUTA_BDD:serializar_registros(propuesta)}
-                accion=f"Cancelación aprobada: {sol.get('tecnico')} · {origen.get('tipo')} · {msg}"
-                asunto=f"Cancelación aprobada · {origen.get('tipo')}"
-                cuerpo=f"Hola {sol.get('tecnico','').split()[0]},\n\nTu solicitud de CANCELACIÓN ha sido APROBADA.\nPeriodo: {origen.get('desde')} a {origen.get('hasta')}\n{msg}\n\nGestión Técnicos CI · REPSOL"
+        sol_id=str(sol.get('id',''))
+        with st.container(border=True):
+            st.markdown(f"**{escape(str(sol.get('tecnico','')))}** · {escape(str(sol.get('ci','')))}")
+            st.markdown(f"**{'Cancelación' if es_cancel else escape(str(sol.get('tipo','')))}** · {escape(str(sol.get('desde','')))} → {escape(str(sol.get('hasta','')))}")
+            if sol.get('comentario'): st.caption('Comentario: '+str(sol.get('comentario')))
+            if not es_cancel:
+                t=sol.get('tecnico'); ini=_parse_fecha_iso(sol.get('desde'))
+                if t in TECNICOS and ini:
+                    _, saldo=saldos(t,ini.year)
+                    tipo=sol.get('tipo')
+                    if tipo in ('Vacaciones','Vacaciones año anterior','VPA','HLD','Consumir HE'):
+                        codigo={'Vacaciones':'V','Vacaciones año anterior':'VPA','VPA':'VPA','HLD':'HLD','Consumir HE':'HE'}[tipo]
+                        unidad='h' if codigo in ('HLD','HE') else 'días'
+                        st.info(f'Saldo actual ({ini.year}) · {codigo}: {saldo.get(codigo,0):g} {unidad}. La aprobación comprobará el saldo restante y las fechas ya ocupadas.')
+                    elif tipo=='HLD + HE':
+                        st.info(f"Saldo actual ({ini.year}) · HLD: {saldo.get('HLD',0):g} h · HE: {saldo.get('HE',0):g} h. Se comprobarán ambos consumos.")
+                propuesta_previa,mensaje_previo=_crear_registros_solicitud(sol)
+                if propuesta_previa is None: st.error('No se puede aprobar actualmente: '+mensaje_previo)
+                else: st.success('Comprobación de fechas y saldos correcta. '+mensaje_previo)
             else:
-                propuesta,msg=_crear_registros_solicitud(sol)
-                if propuesta is None: st.error(msg); continue
+                propuesta_previa,_,mensaje_previo=_cancelar_registros_solicitud(sol)
+                if propuesta_previa is None: st.error('No se puede aprobar la cancelación: '+mensaje_previo)
+            comentario_res=st.text_area('Observaciones de coordinación (opcionales)',key='sol_obs_'+sol_id,
+                placeholder='Motivo de aprobación, rechazo u otras indicaciones administrativas')
+            ca,cb=st.columns(2)
+            if ca.button('Aprobar',key='ap_'+sol_id,type='primary',use_container_width=True,disabled=propuesta_previa is None):
+                nuevo=copy.deepcopy(SOLICITUDES)
+                if es_cancel:
+                    propuesta,origen,msg=_cancelar_registros_solicitud(sol)
+                    if propuesta is None: st.error(msg); continue
+                    for x in nuevo:
+                        if x.get('id')==sol['id']: x.update({'estado':'Aprobada','resuelta':datetime.now().isoformat(timespec='seconds'),'resuelta_por':st.session_state.usuario_actual,'resolucion':msg,'observaciones_resolucion':comentario_res.strip()})
+                        if x.get('id')==sol.get('solicitud_origen'): x.update({'estado':'Cancelada','cancelada':datetime.now().isoformat(timespec='seconds'),'cancelada_por':st.session_state.usuario_actual,'resolucion':'Cancelada a petición del técnico · '+msg})
+                    asunto=f"Cancelación aprobada · {origen.get('tipo')}"
+                    cuerpo=f"Hola {sol.get('tecnico','').split()[0]},\n\nTu solicitud de CANCELACIÓN ha sido APROBADA.\nPeriodo: {origen.get('desde')} a {origen.get('hasta')}\n{msg}\n{comentario_res.strip()}\n\nGestión Técnicos CI · REPSOL"
+                else:
+                    propuesta,msg=_crear_registros_solicitud(sol)
+                    if propuesta is None: st.error(msg); continue
+                    for x in nuevo:
+                        if x.get('id')==sol['id']: x.update({'estado':'Aprobada','resuelta':datetime.now().isoformat(timespec='seconds'),'resuelta_por':st.session_state.usuario_actual,'resolucion':msg,'observaciones_resolucion':comentario_res.strip()})
+                    asunto=f"Solicitud aprobada · {sol.get('tipo')}"
+                    cuerpo=f"Hola {sol.get('tecnico','').split()[0]},\n\nTu solicitud ha sido APROBADA.\nPeriodo: {sol.get('desde')} a {sol.get('hasta')}\n{msg}\n{comentario_res.strip()}\n\nGestión Técnicos CI · REPSOL"
+                if guardar_portal({RUTA_SOLICITUDES:nuevo,RUTA_BDD:serializar_registros(propuesta)},f"Solicitud aprobada: {sol.get('tecnico')} · {sol.get('tipo')}",'Solicitudes'):
+                    dest=correo_tecnico(sol.get('tecnico'))
+                    if dest: enviar_email(asunto,cuerpo,dest)
+                    st.rerun()
+            if cb.button('Rechazar',key='re_'+sol_id,use_container_width=True):
+                nuevo=copy.deepcopy(SOLICITUDES)
+                motivo='Cancelación rechazada por Coordinación' if es_cancel else 'Rechazada por Coordinación'
                 for x in nuevo:
-                    if x.get('id')==sol['id']: x.update({'estado':'Aprobada','resuelta':datetime.now().isoformat(timespec='seconds'),'resuelta_por':st.session_state.usuario_actual,'resolucion':msg,'solapamiento_al_aprobar':bool(conflictos_actuales),'solapamiento_confirmado_coordinacion':bool(conflictos_actuales)})
-                cambios={RUTA_SOLICITUDES:nuevo,RUTA_BDD:serializar_registros(propuesta)}
-                sufijo_solap=' · SOLAPAMIENTO revisado y autorizado por Coordinación' if conflictos_actuales else ''
-                accion=f"Solicitud aprobada: {sol.get('tecnico')} · {sol.get('tipo')} · {msg}{sufijo_solap}"
-                asunto=f"Solicitud aprobada · {sol.get('tipo')}"
-                cuerpo=f"Hola {sol.get('tecnico','').split()[0]},\n\nTu solicitud ha sido APROBADA.\nPeriodo: {sol.get('desde')} a {sol.get('hasta')}\n{msg}\n\nGestión Técnicos CI · REPSOL"
-            if guardar_portal(cambios,accion,'Solicitudes'):
-                dest=correo_tecnico(sol.get('tecnico'))
-                if dest: enviar_email(asunto,cuerpo,dest)
-                st.rerun()
-        if c2.button('❌ Rechazar',key='re_'+sol['id'],use_container_width=True):
-            nuevo=copy.deepcopy(SOLICITUDES)
-            for x in nuevo:
-                if x.get('id')==sol['id']: x.update({'estado':'Rechazada','resuelta':datetime.now().isoformat(timespec='seconds'),'resuelta_por':st.session_state.usuario_actual,'resolucion':'Cancelación rechazada por Coordinación' if es_cancel else 'Rechazada por Coordinación'})
-            if guardar_portal({RUTA_SOLICITUDES:nuevo},f"Solicitud rechazada: {sol.get('tecnico')} · {sol.get('tipo')}",'Solicitudes'):
-                dest=correo_tecnico(sol.get('tecnico'))
-                if dest:
-                    texto='Tu solicitud de CANCELACIÓN ha sido RECHAZADA. La planificación original se mantiene.' if es_cancel else 'Tu solicitud ha sido RECHAZADA por Coordinación.'
-                    enviar_email(f"Solicitud rechazada · {sol.get('tipo')}",f"Hola {sol.get('tecnico','').split()[0]},\n\n{texto}\nPeriodo: {sol.get('desde')} a {sol.get('hasta')}.\n\nGestión Técnicos CI · REPSOL",dest)
-                st.rerun()
-    st.subheader('Histórico')
-    tabla([{'Técnico':x.get('tecnico'),'CI':x.get('ci'),'Tipo':x.get('tipo'),'Periodo':f"{x.get('desde')} → {x.get('hasta')}",'Estado':_estado_solicitud_visual(x.get('estado')),'Resolución':x.get('resolucion','')} for x in reversed(SOLICITUDES)])
+                    if x.get('id')==sol['id']: x.update({'estado':'Rechazada','resuelta':datetime.now().isoformat(timespec='seconds'),'resuelta_por':st.session_state.usuario_actual,'resolucion':motivo,'observaciones_resolucion':comentario_res.strip()})
+                if guardar_portal({RUTA_SOLICITUDES:nuevo},f"Solicitud rechazada: {sol.get('tecnico')} · {sol.get('tipo')}",'Solicitudes'):
+                    dest=correo_tecnico(sol.get('tecnico'))
+                    if dest:
+                        texto='Tu solicitud de CANCELACIÓN ha sido RECHAZADA. La planificación original se mantiene.' if es_cancel else 'Tu solicitud ha sido RECHAZADA por Coordinación.'
+                        enviar_email(f"Solicitud rechazada · {sol.get('tipo')}",f"Hola {sol.get('tecnico','').split()[0]},\n\n{texto}\nPeriodo: {sol.get('desde')} a {sol.get('hasta')}.\n{comentario_res.strip()}\n\nGestión Técnicos CI · REPSOL",dest)
+                    st.rerun()
 
 def _destinatarios_aviso(destino, elegidos=None):
     """Devuelve técnicos objetivo según el alcance seleccionado por Coordinación."""
