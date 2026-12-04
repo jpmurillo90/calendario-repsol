@@ -983,6 +983,18 @@ def consumo(tecnico, fecha, valor):
             'HE': float(v.get('he_horas', 0)) if tipo == 'HE+HLD' else float(v.get('horas_gastadas', jornada)) if tipo == 'HE' else 0,
             'HLD': float(v.get('hld_horas', 0)) if tipo == 'HE+HLD' else float(v.get('horas_gastadas', jornada)) if tipo == 'HLD' else 0}
 
+def vacaciones_anio_asignadas_al_siguiente(tecnico, anio, registros=None):
+    """Días VPA programados en el año siguiente con cargo al saldo del año indicado.
+
+    Se consideran reservados, aunque su fecha de disfrute sea posterior.
+    No altera los registros originales ni las vacaciones ordinarias del año siguiente.
+    """
+    datos = REGISTROS if registros is None else registros
+    return sum(
+        1 for (a, t, _m, _d), valor in datos.items()
+        if a == anio + 1 and t == tecnico and tipo_registro(valor) == 'VPA'
+    )
+
 def saldos(tecnico, anio, registros=None):
     total = {'V': 0, 'VPA': 0, 'HE': 0., 'HLD': 0.}
     for (a,t,m,d), val in (REGISTROS if registros is None else registros).items():
@@ -992,7 +1004,13 @@ def saldos(tecnico, anio, registros=None):
                 total[k] += gasto[k]
     asignado = {'V': TECNICOS[tecnico]['vac_totales'], 'VPA': obtener_vpa_totales_tecnico(tecnico, anio),
                 'HE': calcular_he_compensadas_totales(tecnico, anio), 'HLD': obtener_hld_totales_tecnico(tecnico, anio)}
-    return total, {k: round(asignado[k]-total[k], 2) for k in total}
+    pendientes = {k: round(asignado[k]-total[k], 2) for k in total}
+    # Los VPA del año siguiente son vacaciones ya asignadas con cargo al año actual.
+    # Se descuentan de los días PENDIENTES, sin falsear el consumo disfrutado en el año.
+    pendientes['V'] = round(
+        pendientes['V'] - vacaciones_anio_asignadas_al_siguiente(tecnico, anio, registros), 2
+    )
+    return total, pendientes
 
 def calcular_he_consumidas_horas(tecnico, anio):
     return saldos(tecnico, anio)[0]['HE']
@@ -1344,6 +1362,11 @@ def _crear_registros_solicitud(sol):
     claves=('V','VPA','HLD','HE')
     if any(saldo[x]<-1e-9 for x in claves):
         return None,'La aprobación superaría el saldo disponible del técnico.'
+    # Una reserva VPA en el año siguiente también debe respetar el saldo del año origen.
+    if codigo == 'VPA' and ini.year > ANOS_DISPONIBLES[0]:
+        _, saldo_origen = saldos(t, ini.year - 1, propuesta)
+        if saldo_origen['V'] < -1e-9:
+            return None,'Las vacaciones del año anterior ya están totalmente consumidas o asignadas.'
     unidad='hora(s)' if codigo in ('HLD','HE','HE+HLD') else 'día(s) laborable(s)'
     cantidad=sum((float(obtener_horas_jornada_real(t,f.year,f.month,f.day)) if sol.get('jornada_completa', False) else float(sol.get('horas_dia') or obtener_horas_jornada_real(t,f.year,f.month,f.day))) for f in fechas) if codigo in ('HLD','HE') else (len(fechas)*(float(sol.get('he_horas_dia',0))+float(sol.get('hld_horas_dia',0))) if codigo=='HE+HLD' else len(fechas))
     return propuesta,f'{cantidad:g} {unidad} incorporados al cuadrante.'
@@ -2409,6 +2432,10 @@ def render_tecnicos():
         unidad = 'días' if k in ('V','VPA') else 'h'
         col.metric(f'{k} disponibles',f'{pendientes[k]:g} {unidad}')
         col.caption(f'Consumidos: {usados[k]:g} {unidad}')
+        if k == 'V':
+            reservados = vacaciones_anio_asignadas_al_siguiente(t, dd_anio)
+            if reservados:
+                col.caption(f'Incluye {reservados} día(s) ya asignado(s) como VPA en {dd_anio + 1}.')
     st.markdown('<div class="ci-section-label">Información operativa</div>',unsafe_allow_html=True)
     c1,c2,c3=st.columns(3)
     cards=[('Contacto',[('Correo Minsait',perfil.get('correo','')),('Teléfono',perfil.get('telefono','')),('Telf. fijo',perfil.get('telf_fijo',''))]),('Acceso REPSOL',[('Código empleado Indra',perfil.get('codigo_indra') or CODIGOS_INDRA_DEFAULT.get(t,'')),('Usuario',perfil.get('usuario_repsol','')),('Mail',perfil.get('mail_repsol','')),('CI',centro_t)]),('Comunicaciones ATEX',[('ATEX',perfil.get('atex','')),('PLK SIM ATEX',perfil.get('plk_sim_atex','')),('Vehículo',matricula or 'Sin asignar')])]
@@ -2534,7 +2561,67 @@ def render_tecnicos():
         if n==t and a==dd_anio:
             fecha=date(a,int(m),int(dia)); eventos.append({'Fecha':fecha,'Tipo':LEYENDA.get(tipo_registro(val),(tipo_registro(val),''))[0]})
     st.markdown('<div class="ci-section-label">Planificación</div>',unsafe_allow_html=True); st.subheader('Próximas ausencias / permisos'); tabla(sorted([x for x in eventos if x['Fecha']>=date.today()],key=lambda x:x['Fecha']))
-    with st.expander('Histórico del año'): tabla(sorted(eventos,key=lambda x:x['Fecha'],reverse=True))
+    with st.expander(f'📚 Histórico detallado · {dd_anio}', expanded=False):
+        st.caption('Consulta por categoría los registros del cuadrante. Incluye días futuros ya asignados en el año seleccionado; no implica que se hayan disfrutado.')
+        categorias_hist = {
+            '🏖️ Vacaciones': ('V', 'VPA'),
+            '🕒 Libre disposición (HLD)': ('HLD', 'HE+HLD'),
+            '⏱️ Horas extra (HE)': ('HE', 'HE+HLD'),
+            '🏥 Ausencias y permisos': ('BL', 'FF1', 'FF2', 'EF', 'EBM', 'ESM'),
+            '📚 Formación y otros': ('CF',),
+        }
+        filas_hist = []
+        for clave_hist, valor_hist in REGISTROS.items():
+            if isinstance(clave_hist, str):
+                partes_hist = clave_hist.split('|')
+                if len(partes_hist) != 4: continue
+                try: an_hist, tec_hist, mes_hist, dia_hist = int(partes_hist[0]), partes_hist[1], int(partes_hist[2]), int(partes_hist[3])
+                except (ValueError, TypeError): continue
+            elif isinstance(clave_hist, tuple) and len(clave_hist) == 4:
+                an_hist, tec_hist, mes_hist, dia_hist = clave_hist
+            else: continue
+            if tec_hist != t or int(an_hist) != dd_anio: continue
+            try: fecha_hist = date(int(an_hist), int(mes_hist), int(dia_hist))
+            except (ValueError, TypeError): continue
+            codigo_hist = tipo_registro(valor_hist)
+            if not codigo_hist or codigo_hist in ('FEST', 'SAB', 'DOM'): continue
+            datos_hist = valor_hist if isinstance(valor_hist, dict) else {}
+            detalle_hist = []
+            if codigo_hist == 'HE+HLD':
+                detalle_hist.append(f"HE: {float(datos_hist.get('he_horas', 0) or 0):g} h")
+                detalle_hist.append(f"HLD: {float(datos_hist.get('hld_horas', 0) or 0):g} h")
+            elif codigo_hist in ('HE', 'HLD') and datos_hist.get('horas_gastadas') is not None:
+                detalle_hist.append(f"{float(datos_hist.get('horas_gastadas') or 0):g} h")
+            filas_hist.append({'Fecha': fecha_hist, 'Código': codigo_hist,
+                               'Tipo': LEYENDA.get(codigo_hist, (codigo_hist, ''))[0],
+                               'Detalle': ' · '.join(detalle_hist) or '—',
+                               'Situación': 'Programado' if fecha_hist > date.today() else 'Fecha transcurrida'})
+        filas_hist.sort(key=lambda x: x['Fecha'], reverse=True)
+        cols_hist = st.columns(4)
+        cols_hist[0].metric('Registros', len(filas_hist))
+        cols_hist[1].metric('Vacaciones / VPA', sum(f['Código'] in ('V','VPA') for f in filas_hist))
+        cols_hist[2].metric('Días con HLD', sum(f['Código'] in ('HLD','HE+HLD') for f in filas_hist))
+        cols_hist[3].metric('Días con HE', sum(f['Código'] in ('HE','HE+HLD') for f in filas_hist))
+        pestañas_hist = st.tabs(['📋 Todos'] + list(categorias_hist))
+        for indice_hist, pestaña_hist in enumerate(pestañas_hist):
+            with pestaña_hist:
+                if indice_hist == 0:
+                    seleccion_hist = filas_hist
+                else:
+                    codigos_hist = categorias_hist[list(categorias_hist)[indice_hist - 1]]
+                    seleccion_hist = [f for f in filas_hist if f['Código'] in codigos_hist]
+                st.caption(f'{len(seleccion_hist)} registro(s) · {dd_anio}')
+                if seleccion_hist:
+                    st.dataframe(pd.DataFrame(seleccion_hist)[['Fecha','Tipo','Detalle','Situación']],
+                                 hide_index=True, use_container_width=True,
+                                 column_config={'Fecha': st.column_config.DateColumn('Fecha', format='DD/MM/YYYY')})
+                    csv_hist = pd.DataFrame(seleccion_hist)[['Fecha','Código','Tipo','Detalle','Situación']].to_csv(index=False).encode('utf-8-sig')
+                    st.download_button('⬇️ Exportar CSV', csv_hist,
+                                       file_name=f'historico_{dd_anio}_{indice_hist}.csv', mime='text/csv',
+                                       key=f'export_hist_{t}_{dd_anio}_{indice_hist}')
+                else:
+                    st.info('No hay registros de esta categoría para el año seleccionado.')
+        st.caption('HE+HLD aparece en las dos categorías correspondientes, pero solo una vez en «Todos». Las fechas transcurridas no acreditan por sí solas su disfrute efectivo.')
 
 
 def _parse_fecha_iso(valor):
